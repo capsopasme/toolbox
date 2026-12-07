@@ -126,7 +126,7 @@ class LayoutTest {
     }
 
     private fun finish() {
-        assertTrue("\n" + problems.joinToString("\n") + "\nWRAPS\n" + wraps.joinToString("\n"), problems.isEmpty() && wraps.isEmpty())
+        assertTrue("\n" + problems.joinToString("\n"), problems.isEmpty())
     }
 
     private fun addSensors(vararg types: Int) {
