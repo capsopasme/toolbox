@@ -1,10 +1,12 @@
 package com.capsopasme.toolbox.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.EaseOutCubic
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -12,13 +14,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -44,32 +50,35 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.Tool
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -103,7 +113,16 @@ fun AppText(
     )
 }
 
-/** 统一的按压反馈：轻微缩放 + 回弹，无涟漪。 */
+/** 仪器铭牌式的小标签（等宽、字距拉开）。 */
+@Composable
+fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.textSecondary) {
+    AppText(text, modifier, T.eyebrow, color, maxLines = 1)
+}
+
+/**
+ * 统一的按压反馈：整块元素一起缩小再弹回，无涟漪。
+ * 注意要放在 clip / background 之前，这样背景也会跟着缩放。
+ */
 fun Modifier.pressable(
     enabled: Boolean = true,
     pressedScale: Float = 0.96f,
@@ -113,7 +132,7 @@ fun Modifier.pressable(
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 560f),
         label = "press",
     )
     this
@@ -125,6 +144,31 @@ fun Modifier.pressable(
         .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
 }
 
+/** 入场：从下方轻轻浮起并淡入（只在首次出现时播放一次）。 */
+fun Modifier.riseIn(delayMs: Long = 0L, distance: Dp = 18.dp): Modifier = composed {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMs > 0L) delay(delayMs)
+        a.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 300f))
+    }
+    graphicsLayer {
+        val v = a.value
+        alpha = v.coerceIn(0f, 1f)
+        translationY = (1f - v) * distance.toPx()
+    }
+}
+
+/** 悬浮面板的底：半透明的 surface + 发丝描边。 */
+@Composable
+fun Modifier.panel(radius: Dp = 22.dp, alpha: Float = 0.94f): Modifier {
+    val pal = LocalPalette.current
+    val shape = RoundedCornerShape(radius)
+    return this
+        .clip(shape)
+        .background(pal.surface.copy(alpha = alpha))
+        .border(1.dp, pal.hairline, shape)
+}
+
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -132,11 +176,13 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pal = LocalPalette.current
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .background(pal.surface)
+            .border(1.dp, pal.hairline, shape)
             .padding(padding),
         content = content,
     )
@@ -157,13 +203,16 @@ fun IconBtn(
     size: Dp = 44.dp,
     iconSize: Dp = 24.dp,
     enabled: Boolean = true,
+    outlined: Boolean = false,
 ) {
+    val pal = LocalPalette.current
     Box(
         modifier
             .size(size)
+            .pressable(enabled = enabled, pressedScale = 0.88f, onClick = onClick)
             .clip(CircleShape)
             .background(background)
-            .pressable(enabled = enabled, pressedScale = 0.9f, onClick = onClick),
+            .then(if (outlined) Modifier.border(1.dp, pal.hairline, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         AppIcon(icon, tint, size = iconSize)
@@ -178,7 +227,7 @@ fun FlatButton(
     primary: Boolean = true,
     icon: Ic? = null,
     enabled: Boolean = true,
-    height: Dp = 52.dp,
+    height: Dp = 54.dp,
 ) {
     val pal = LocalPalette.current
     val bg = if (primary) pal.accent else pal.surfaceAlt
@@ -186,9 +235,9 @@ fun FlatButton(
     Row(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(16.dp))
+            .pressable(enabled = enabled, pressedScale = 0.97f, onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
             .background(bg)
-            .pressable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -197,7 +246,7 @@ fun FlatButton(
             AppIcon(icon, fg, size = 20.dp)
             Spacer(Modifier.width(8.dp))
         }
-        AppText(text, style = T.label, color = fg)
+        AppText(text, style = T.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = fg)
     }
 }
 
@@ -212,14 +261,14 @@ fun Pill(
     enabled: Boolean = true,
 ) {
     val pal = LocalPalette.current
-    val bg by animateColorAsState(if (selected) pal.accent else pal.surfaceAlt, tween(160), label = "pillbg")
-    val fg by animateColorAsState(if (selected) pal.onAccent else pal.text, tween(160), label = "pillfg")
+    val bg by animateColorAsState(if (selected) pal.accent else pal.surfaceAlt, tween(180), label = "pillbg")
+    val fg by animateColorAsState(if (selected) pal.onAccent else pal.text, tween(180), label = "pillfg")
     Row(
         modifier
             .height(36.dp)
+            .pressable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
-            .pressable(enabled = enabled, pressedScale = 0.94f, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -232,6 +281,7 @@ fun Pill(
     }
 }
 
+/** 分段选择：墨色滑块带弹性地滑到选中项，文字颜色同步渐变。 */
 @Composable
 fun Segmented(
     options: List<String>,
@@ -241,14 +291,14 @@ fun Segmented(
 ) {
     val pal = LocalPalette.current
     val n = options.size
-    val pos by animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.85f, stiffness = 520f), label = "seg")
+    val pos by animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.78f, stiffness = 420f), label = "seg")
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(pal.surfaceAlt)
-            .padding(3.dp),
+            .padding(4.dp),
     ) {
         val segW = maxWidth / n
         Box(
@@ -256,11 +306,12 @@ fun Segmented(
                 .offset { IntOffset((pos * segW.toPx()).roundToInt(), 0) }
                 .width(segW)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(11.dp))
-                .background(pal.surface),
+                .clip(RoundedCornerShape(12.dp))
+                .background(pal.text),
         )
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, label ->
+                val textColor by animateColorAsState(if (i == selected) pal.bg else pal.textSecondary, tween(180), label = "segText")
                 Box(
                     Modifier
                         .weight(1f)
@@ -268,28 +319,35 @@ fun Segmented(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    AppText(label, style = T.label, color = if (i == selected) pal.text else pal.textSecondary)
+                    AppText(label, style = T.label, color = textColor)
                 }
             }
         }
     }
 }
 
+/** 开关：按住时滑块被拉长，松手后带弹性落位。 */
 @Composable
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val pal = LocalPalette.current
-    val t by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 600f), label = "toggle")
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val t by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 520f), label = "toggle")
+    val grow by animateFloatAsState(if (pressed) 6f else 0f, spring(dampingRatio = 0.7f, stiffness = 700f), label = "toggleGrow")
     Box(
         modifier
-            .size(width = 50.dp, height = 30.dp)
+            .size(width = 54.dp, height = 32.dp)
             .clip(CircleShape)
-            .background(lerp(pal.surfaceAlt, pal.accent, t))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
+            .background(lerp(pal.textTertiary.copy(alpha = 0.35f), pal.accent, t))
+            .clickable(interactionSource = src, indication = null) { onChange(!checked) },
     ) {
         Box(
             Modifier
-                .offset { IntOffset((3.dp.toPx() + t * 20.dp.toPx()).roundToInt(), 3.dp.toPx().roundToInt()) }
-                .size(24.dp)
+                .offset {
+                    val w = 26.dp.toPx() + grow.dp.toPx()
+                    IntOffset((3.dp.toPx() + t * (54.dp.toPx() - 6.dp.toPx() - w)).roundToInt(), 3.dp.toPx().roundToInt())
+                }
+                .size(width = (26f + grow).dp, height = 26.dp)
                 .clip(CircleShape)
                 .background(Color.White),
         )
@@ -314,18 +372,20 @@ fun AppField(
 ) {
     val pal = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
-    val border by animateColorAsState(if (focused) pal.accent else Color.Transparent, tween(160), label = "fieldborder")
+    val border by animateColorAsState(if (focused) pal.accent else pal.hairline, tween(180), label = "fieldborder")
+    val borderW by animateFloatAsState(if (focused) 1.5f else 1f, tween(180), label = "fieldborderW")
     val style = (if (mono) T.mono else T.body).copy(color = pal.text)
+    val shape = RoundedCornerShape(18.dp)
     Column(modifier) {
         if (label != null) {
-            AppText(label, Modifier.padding(start = 4.dp, bottom = 6.dp), T.caption, pal.textSecondary)
+            AppText(label, Modifier.padding(start = 4.dp, bottom = 6.dp), T.caption, if (focused) pal.accent else pal.textSecondary)
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(shape)
                 .background(pal.surface)
-                .border(1.5.dp, border, RoundedCornerShape(16.dp))
+                .border(borderW.dp, border, shape)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
@@ -357,6 +417,7 @@ fun AppField(
     }
 }
 
+/** 滑块：拖动时滑块放大并出现光晕，每走过 5% 给一下轻刻度。 */
 @Composable
 fun AppSlider(
     value: Float,
@@ -365,25 +426,36 @@ fun AppSlider(
     modifier: Modifier = Modifier,
 ) {
     val pal = LocalPalette.current
+    val haptics = rememberHaptics()
     val latest by rememberUpdatedState(onChange)
+    var dragging by remember { mutableStateOf(false) }
+    val grow by animateFloatAsState(if (dragging) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "sliderGrow")
     val frac = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     Box(
         modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(44.dp)
             .pointerInput(range) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val r = 12.dp.toPx()
+                    var lastStep = -1
                     fun upd(x: Float) {
                         val f = ((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)
+                        val step = (f * 20f).toInt()
+                        if (step != lastStep) {
+                            if (lastStep != -1) haptics.tick()
+                            lastStep = step
+                        }
                         latest(range.start + f * (range.endInclusive - range.start))
                     }
+                    dragging = true
                     upd(down.position.x)
                     drag(down.id) {
                         upd(it.position.x)
                         it.consume()
                     }
+                    dragging = false
                 }
             },
     ) {
@@ -391,16 +463,24 @@ fun AppSlider(
             val r = 12.dp.toPx()
             val cy = size.height / 2
             val x = r + frac * (size.width - 2 * r)
-            drawLine(pal.surfaceAlt, Offset(r, cy), Offset(size.width - r, cy), 4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(pal.accent, Offset(r, cy), Offset(x, cy), 4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawCircle(Color.Black.copy(alpha = 0.12f), r + 1.dp.toPx(), Offset(x, cy + 1.dp.toPx()))
-            drawCircle(Color.White, r, Offset(x, cy))
+            val g = grow
+            drawLine(pal.textTertiary.copy(alpha = 0.35f), Offset(r, cy), Offset(size.width - r, cy), 4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(pal.accent, Offset(r, cy), Offset(x, cy), 4.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(pal.accent.copy(alpha = 0.16f * g), r + 10.dp.toPx() * g, Offset(x, cy))
+            drawCircle(Color.White, r * (1f + 0.12f * g), Offset(x, cy))
+            drawCircle(pal.hairline, r * (1f + 0.12f * g), Offset(x, cy), style = Stroke(1.dp.toPx()))
             drawCircle(pal.accent, 5.dp.toPx(), Offset(x, cy))
         }
     }
 }
 
-/** 标准工具页：顶栏（返回 + 标题 + 自定义操作）+ 可滚动内容区。 */
+/** 当前正在显示的工具：页头据此显示分类与编号，并取该分类的主色。 */
+val LocalToolInfo = staticCompositionLocalOf<Tool?> { null }
+
+/**
+ * 标准工具页：顶栏（返回 + 标题 + 自定义操作）+ 内容区。
+ * 可滚动时，大标题在内容里，滚过之后顶栏上才淡入小标题，并出现一条发丝线。
+ */
 @Composable
 fun ToolScaffold(
     title: String,
@@ -411,23 +491,50 @@ fun ToolScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pal = LocalPalette.current
+    val tool = LocalToolInfo.current
     val scrollState = rememberScrollState()
+    val tag = if (tool != null) tool.group.title + " · " + (tool.ordinal + 1).toString().padStart(2, '0') else null
     Column(
         modifier
             .fillMaxSize()
             .background(pal.bg)
             .statusBarsPadding(),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBtn(Ic.Back, onBack)
-            AppText(title, Modifier.weight(1f).padding(start = 4.dp), T.heading)
-            actions()
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBtn(Ic.Back, onBack, background = pal.surface, outlined = true)
+                Spacer(Modifier.width(12.dp))
+                if (scroll) {
+                    AppText(
+                        title,
+                        Modifier
+                            .weight(1f)
+                            .graphicsLayer { alpha = ((scrollState.value - 56f) / 48f).coerceIn(0f, 1f) },
+                        T.title,
+                        maxLines = 1,
+                    )
+                } else {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        if (tag != null) Eyebrow(tag, color = pal.accent)
+                        AppText(title, style = T.heading, maxLines = 1)
+                    }
+                }
+                actions()
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .graphicsLayer { alpha = (scrollState.value / 16f).coerceIn(0f, 1f) }
+                    .background(pal.hairline),
+            )
         }
         Column(
             Modifier
@@ -438,17 +545,64 @@ fun ToolScaffold(
                 .then(if (scroll) Modifier.verticalScroll(scrollState) else Modifier)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            content = content,
-        )
+        ) {
+            if (scroll) {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 22.dp)) {
+                    if (tag != null) {
+                        Eyebrow(tag, color = pal.accent)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    AppText(title, style = T.pageTitle)
+                }
+            }
+            content()
+        }
     }
 }
 
-/** 自绘底部弹层：遮罩 + 上滑进入，返回键可关闭。 */
+/** 悬浮底栏：墨色底，图标请用 pal.bg 着色（深色模式下自动反相）。 */
+@Composable
+fun DockBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val pal = LocalPalette.current
+    Row(
+        modifier
+            .riseIn(delayMs = 120L, distance = 28.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(pal.text)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** 数字或短语变化时上下“滚动”换字；只适合偶尔变化的内容，不要用在逐帧刷新的读数上。 */
+@Composable
+fun RollingText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = T.body,
+    color: Color = LocalPalette.current.text,
+    maxLines: Int = 1,
+) {
+    AnimatedContent(
+        targetState = text,
+        modifier = modifier,
+        transitionSpec = {
+            (slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it / 2 } + fadeIn(tween(140))) togetherWith
+                (slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(100)))
+        },
+        label = "roll",
+    ) { s ->
+        AppText(s, style = style, color = color, maxLines = maxLines)
+    }
+}
+
+/** 自绘底部弹层：遮罩 + 弹性上滑进入；顶部的把手可以向下拖动关闭，返回键同样可关闭。 */
 @Composable
 fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val pal = LocalPalette.current
     BackHandler(enabled = visible, onBack = onDismiss)
-    AnimatedVisibility(visible, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
+    AnimatedVisibility(visible, enter = fadeIn(tween(220)), exit = fadeOut(tween(200))) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -459,20 +613,56 @@ fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable Co
     AnimatedVisibility(
         visible,
         modifier = Modifier.fillMaxSize(),
-        enter = slideInVertically(tween(300, easing = EaseOutCubic)) { it } + fadeIn(tween(120)),
-        exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+        enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 380f)) { it } + fadeIn(tween(120)),
+        exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200)),
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
+        SheetBody(onDismiss, content)
+    }
+}
+
+@Composable
+private fun SheetBody(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val pal = LocalPalette.current
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { d -> dragY = (dragY + d).coerceAtLeast(0f) }
+    val threshold = with(LocalDensity.current) { 110.dp.toPx() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = dragY }
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .background(pal.surface)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(pal.surface)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                content = content,
-            )
+                    .height(30.dp)
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity ->
+                            if (dragY > threshold || velocity > 1600f) {
+                                onDismiss()
+                            } else {
+                                animate(dragY, 0f, animationSpec = spring(dampingRatio = 0.75f, stiffness = 500f)) { v, _ -> dragY = v }
+                            }
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(pal.textTertiary.copy(alpha = 0.5f)),
+                )
+            }
+            content()
         }
     }
 }
@@ -513,16 +703,19 @@ fun ToastHost(state: ToastState, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(
             visible = state.text != null,
-            enter = slideInVertically(tween(260, easing = EaseOutCubic)) { -it } + fadeIn(tween(200)),
+            enter = slideInVertically(spring(dampingRatio = 0.7f, stiffness = 420f)) { -it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)),
         ) {
-            Box(
+            Row(
                 Modifier
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (pal.dark) pal.surfaceAlt else Color(0xFF1B1D22))
-                    .padding(horizontal = 18.dp, vertical = 11.dp),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(pal.text)
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppText(current ?: last, style = T.label, color = Color(0xFFF2F4F8))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(pal.accent))
+                Spacer(Modifier.width(10.dp))
+                AppText(current ?: last, style = T.label, color = pal.bg)
             }
         }
     }

@@ -1,12 +1,14 @@
 package com.capsopasme.toolbox
 
+import com.capsopasme.toolbox.ui.Hue
 import com.capsopasme.toolbox.ui.Ic
 
-enum class ToolGroup(val title: String) {
-    Measure("测量"),
-    Qr("二维码"),
-    Text("文本"),
-    Utility("实用"),
+/** 每个分类一支主色：首页色块和进入后的整页强调色都由它决定。 */
+enum class ToolGroup(val title: String, val hue: Hue) {
+    Measure("测量", Hue.Coral),
+    Qr("二维码", Hue.Cobalt),
+    Text("文本", Hue.Violet),
+    Utility("实用", Hue.Teal),
 }
 
 enum class Tool(
