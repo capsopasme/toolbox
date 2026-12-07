@@ -83,6 +83,31 @@ jobs:
           msg="$(sed -e ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' failure.txt)"
           echo "::error title=Build failed::${msg}"
 
+      - name: Report test failures as annotations
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          items = []
+          for f in sorted(glob.glob('app/build/test-results/**/*.xml', recursive=True)):
+              for tc in ET.parse(f).getroot().iter('testcase'):
+                  for fl in list(tc.findall('failure')) + list(tc.findall('error')):
+                      msg = (fl.get('message') or '') + '\n' + (fl.text or '')
+                      lines = [l.strip() for l in msg.splitlines() if l.strip()]
+                      keep = lines[:14]
+                      items.append(tc.get('name') + ':\n  ' + '\n  '.join(x[:200] for x in keep))
+          chunks, cur = [], ''
+          for it in items:
+              if len(cur) + len(it) > 3300:
+                  chunks.append(cur); cur = ''
+              cur += it + '\n'
+          if cur: chunks.append(cur)
+          for i, c in enumerate(chunks[:9]):
+              c = c.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print('::error title=Test failures %d/%d::%s' % (i + 1, len(chunks), c))
+          PY
+
       - name: Verify APK signature
         shell: bash
         run: |
