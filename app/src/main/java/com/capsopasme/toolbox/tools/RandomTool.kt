@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -172,9 +173,15 @@ fun RandomTool(onBack: () -> Unit) {
             if (shownList.isNotEmpty()) {
                 Spacer(Modifier.height(22.dp))
                 if (shownList.size == 1) {
+                    // 滚动时数字略微收紧，落定瞬间弹回来，像骰子落桌
+                    val pop by androidx.compose.animation.core.animateFloatAsState(
+                        if (spinning) 0.94f else 1f,
+                        androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 380f),
+                        label = "randomPop",
+                    )
                     AppText(
                         shownList[0],
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().graphicsLayer { scaleX = pop; scaleY = pop },
                         T.bigNumber,
                         if (spinning) pal.textSecondary else pal.text,
                         textAlign = TextAlign.Center,

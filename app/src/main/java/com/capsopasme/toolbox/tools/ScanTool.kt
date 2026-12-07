@@ -74,6 +74,7 @@ import com.capsopasme.toolbox.data.openInBrowser
 import com.capsopasme.toolbox.ui.AppCard
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.BottomSheet
+import com.capsopasme.toolbox.ui.panel
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.Ic
 import com.capsopasme.toolbox.ui.IconBtn
@@ -280,8 +281,7 @@ fun ScanTool(onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 24.dp), contentAlignment = Alignment.BottomCenter) {
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(pal.surface.copy(alpha = 0.94f))
+                    .panel(26.dp)
                     .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -309,8 +309,14 @@ fun ScanTool(onBack: () -> Unit) {
 private fun Viewfinder(found: Boolean) {
     val pal = LocalPalette.current
     val color by animateColorAsState(if (found) pal.success else Color.White, tween(200), label = "vf")
+    // 识别到时取景框向内“咬合”一下
+    val lock by androidx.compose.animation.core.animateFloatAsState(
+        if (found) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 300f),
+        label = "vfLock",
+    )
     Canvas(Modifier.fillMaxSize()) {
-        val side = min(size.width, size.height) * 0.64f
+        val side = min(size.width, size.height) * (0.64f - 0.04f * lock)
         val left = (size.width - side) / 2f
         val top = (size.height - side) / 2f - 24.dp.toPx()
         val r = 28.dp.toPx()

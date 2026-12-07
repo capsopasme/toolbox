@@ -174,8 +174,8 @@ fun HashTool(onBack: () -> Unit) {
             AppCard(Modifier.pressable { picker.launch(arrayOf("*/*")) }, padding = 18.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.clip(RoundedCornerShape(14.dp)).background(pal.surfaceAlt).padding(12.dp),
-                    ) { AppIcon(if (f == null) Ic.File else Ic.FileCheck, pal.accent, size = 26.dp) }
+                        Modifier.clip(RoundedCornerShape(14.dp)).background(pal.accent).padding(12.dp),
+                    ) { AppIcon(if (f == null) Ic.File else Ic.FileCheck, pal.onAccent, size = 26.dp) }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         AppText(f?.name ?: "选择文件", style = T.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
