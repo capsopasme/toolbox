@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,11 +31,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.data.rememberIntPref
 import com.capsopasme.toolbox.core.Rng
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.Ic
@@ -55,7 +60,7 @@ import kotlin.math.sin
 
 @Composable
 fun DiceTool(onBack: () -> Unit) {
-    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var mode by rememberIntPref("dice_mode", 0)
     ToolScaffold("抛硬币 / 骰子", onBack) {
         Spacer(Modifier.height(4.dp))
         Segmented(listOf("硬币", "骰子"), mode, { mode = it })
@@ -107,11 +112,31 @@ private fun CoinPane() {
         }
     }
 
-    Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(290.dp), contentAlignment = Alignment.Center) {
+        // 地面投影：硬币抛起时变小、变淡，落下时恢复
+        Canvas(
+            Modifier
+                .offset(y = 116.dp)
+                .size(width = 150.dp, height = 26.dp)
+                .graphicsLayer {
+                    val p = sin(PI * lift.value).toFloat()
+                    scaleX = 1f - 0.42f * p
+                    scaleY = 1f - 0.42f * p
+                    alpha = 1f - 0.65f * p
+                },
+        ) {
+            drawOval(
+                Brush.radialGradient(
+                    listOf(Color.Black.copy(alpha = if (pal.dark) 0.55f else 0.20f), Color.Transparent),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.width / 2f,
+                ),
+            )
+        }
         // 硬币
         Box(
             Modifier
-                .size(188.dp)
+                .size(COIN_SIZE)
                 .graphicsLayer {
                     val p = lift.value
                     translationY = -sin(PI * p).toFloat() * 70.dp.toPx()
@@ -149,26 +174,77 @@ private fun CoinPane() {
     }
 }
 
+private val COIN_SIZE = 188.dp
+private val GOLD_LIGHT = Color(0xFFFFE394)
+private val GOLD_MID = Color(0xFFF1BE4B)
+private val GOLD_DARK = Color(0xFFD19A2F)
+private val GOLD_RIM = Color(0xFFB9811F)
+private val GOLD_INK = Color(0xFF7A4E0A)
+
+/** 金币：渐变币面 + 外圈凸边 + 周边齿纹 + 内圈细线；正面带星点，反面带波纹，中间是凸起感的大字。 */
 @Composable
 private fun CoinFace(front: Boolean, modifier: Modifier) {
-    val pal = LocalPalette.current
-    val bg = if (front) pal.accent else pal.surface
-    val fg = if (front) pal.onAccent else pal.accent
-    Box(
-        modifier
-            .size(188.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .border(6.dp, pal.accent, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        // 内圈
-        Box(Modifier.size(150.dp).border(1.5.dp, fg.copy(alpha = 0.35f), CircleShape))
-        AppText(
-            if (front) "正" else "反",
-            style = TextStyle(fontSize = 84.sp, fontWeight = FontWeight.Light),
-            color = fg,
-        )
+    Box(modifier.size(COIN_SIZE), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(COIN_SIZE)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension / 2f
+            val sw = 1.dp.toPx()
+            // 币面渐变：左上亮、右下暗，正反两面方向相反，翻转时有反光的变化
+            val from = if (front) Offset(0f, 0f) else Offset(size.width, 0f)
+            val to = if (front) Offset(size.width, size.height) else Offset(0f, size.height)
+            drawCircle(GOLD_RIM, r, c)
+            drawCircle(Brush.linearGradient(listOf(GOLD_LIGHT, GOLD_MID, GOLD_DARK), from, to), r - 4.dp.toPx(), c)
+            // 齿纹
+            val teeth = 72
+            for (i in 0 until teeth) {
+                val th = i * (2.0 * PI / teeth)
+                val cs = kotlin.math.cos(th).toFloat()
+                val sn = kotlin.math.sin(th).toFloat()
+                drawLine(
+                    GOLD_RIM.copy(alpha = 0.55f),
+                    Offset(c.x + cs * (r - 5.dp.toPx()), c.y + sn * (r - 5.dp.toPx())),
+                    Offset(c.x + cs * (r - 11.dp.toPx()), c.y + sn * (r - 11.dp.toPx())),
+                    sw,
+                )
+            }
+            // 内圈
+            drawCircle(GOLD_RIM.copy(alpha = 0.75f), r - 14.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.35f), r - 16.dp.toPx(), c, style = Stroke(sw))
+            // 装饰：正面五颗星点，反面三道波纹
+            val deco = GOLD_INK.copy(alpha = 0.55f)
+            if (front) {
+                for (i in 0 until 5) {
+                    val th = -PI / 2 + i * (2 * PI / 5)
+                    val p = Offset(c.x + kotlin.math.cos(th).toFloat() * (r - 30.dp.toPx()), c.y + kotlin.math.sin(th).toFloat() * (r - 30.dp.toPx()))
+                    drawCircle(deco, 2.2.dp.toPx(), p)
+                }
+            } else {
+                val w = 34.dp.toPx()
+                for (y in floatArrayOf(c.y + (r - 31.dp.toPx()), c.y - (r - 31.dp.toPx()))) {
+                    val wave = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(c.x - w, y)
+                        cubicTo(c.x - w / 2, y - 5.dp.toPx(), c.x - w / 4, y + 5.dp.toPx(), c.x, y)
+                        cubicTo(c.x + w / 4, y - 5.dp.toPx(), c.x + w / 2, y + 5.dp.toPx(), c.x + w, y)
+                    }
+                    drawPath(wave, deco, style = Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+            }
+            // 高光弧
+            drawArc(
+                Color.White.copy(alpha = 0.45f),
+                startAngle = 200f,
+                sweepAngle = 60f,
+                useCenter = false,
+                topLeft = Offset(c.x - (r - 20.dp.toPx()), c.y - (r - 20.dp.toPx())),
+                size = androidx.compose.ui.geometry.Size((r - 20.dp.toPx()) * 2, (r - 20.dp.toPx()) * 2),
+                style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        }
+        // 字：先画一层浅色“凸起边”，再画深色字
+        val ch = if (front) "正" else "反"
+        val style = TextStyle(fontSize = 78.sp, fontWeight = FontWeight.Medium)
+        AppText(ch, Modifier.offset(y = 2.dp), style, Color.White.copy(alpha = 0.55f))
+        AppText(ch, style = style, color = GOLD_INK)
     }
 }
 
@@ -191,8 +267,8 @@ private fun DicePane() {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
 
-    var count by rememberSaveable { mutableIntStateOf(2) }
-    var sides by rememberSaveable { mutableIntStateOf(6) }
+    var count by rememberIntPref("dice_count", 2)
+    var sides by rememberIntPref("dice_sides", 6)
     var values by remember { mutableStateOf(listOf<Int>()) }
     var rolling by remember { mutableStateOf(false) }
     var rollKey by remember { mutableIntStateOf(0) }

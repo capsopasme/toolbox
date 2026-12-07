@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
 import com.capsopasme.toolbox.core.TextCrypto
 import com.capsopasme.toolbox.data.copyToClipboard
 import com.capsopasme.toolbox.data.readClipboard
@@ -52,7 +53,7 @@ fun CryptoTool(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     // 密码与明文只放在内存里（不用 rememberSaveable），不会被写进系统保存的实例状态。
-    var mode by remember { mutableIntStateOf(0) }          // 0 加密，1 解密
+    var mode by rememberIntPref("crypto_mode", 0)          // 0 加密，1 解密
     var password by remember { mutableStateOf("") }
     var showPwd by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }

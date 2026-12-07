@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
+import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.data.ZhEngine
 import com.capsopasme.toolbox.data.copyToClipboard
 import com.capsopasme.toolbox.data.readClipboard
@@ -51,8 +53,8 @@ fun ZhTool(onBack: () -> Unit) {
     val toast = LocalToast.current
     val haptics = rememberHaptics()
 
-    var mode by rememberSaveable { mutableIntStateOf(0) }       // 0 简→繁，1 繁→简
-    var vocab by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberIntPref("zh_mode", 0)       // 0 简→繁，1 繁→简
+    var vocab by rememberBoolPref("zh_vocab", false)
     var input by rememberSaveable { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }

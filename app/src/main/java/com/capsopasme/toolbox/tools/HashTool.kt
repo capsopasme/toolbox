@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
+import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.core.HashAlgo
 import com.capsopasme.toolbox.core.Hashing
 import com.capsopasme.toolbox.data.copyToClipboard
@@ -94,12 +96,12 @@ fun HashTool(onBack: () -> Unit) {
     val toast = LocalToast.current
     val haptics = rememberHaptics()
 
-    var mode by remember { mutableIntStateOf(0) }                    // 0 文件，1 文本
+    var mode by rememberIntPref("hash_mode", 0)                    // 0 文件，1 文本
     var file by remember { mutableStateOf<FileInfo?>(null) }
     var text by remember { mutableStateOf("") }
     // 默认勾选 SHA-256 与 MD5。位掩码表示选中的算法，保证状态是不可变值。
-    var mask by remember { mutableIntStateOf((1 shl HashAlgo.SHA256.ordinal) or (1 shl HashAlgo.MD5.ordinal)) }
-    var upper by remember { mutableStateOf(false) }
+    var mask by rememberIntPref("hash_mask", (1 shl HashAlgo.SHA256.ordinal) or (1 shl HashAlgo.MD5.ordinal))
+    var upper by rememberBoolPref("hash_upper", false)
     var expected by remember { mutableStateOf("") }
 
     var results by remember { mutableStateOf<Map<HashAlgo, String>>(emptyMap()) }

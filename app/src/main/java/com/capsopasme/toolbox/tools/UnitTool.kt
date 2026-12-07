@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
+import com.capsopasme.toolbox.data.rememberStringPref
 import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.core.UnitDef
 import com.capsopasme.toolbox.core.Units
@@ -59,10 +61,10 @@ fun UnitTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
 
     val cats = Units.categories
-    var catIdx by rememberSaveable { mutableIntStateOf(0) }
+    var catIdx by rememberIntPref("unit_cat", 0)
     val cat = cats[catIdx.coerceIn(0, cats.lastIndex)]
-    var fromId by rememberSaveable { mutableStateOf(cat.defaultFrom) }
-    var toId by rememberSaveable { mutableStateOf(cat.defaultTo) }
+    var fromId by rememberStringPref("unit_from_${cat.id}", cat.defaultFrom)
+    var toId by rememberStringPref("unit_to_${cat.id}", cat.defaultTo)
     var input by rememberSaveable { mutableStateOf("1") }
     var open by remember { mutableStateOf(false) }
     var which by remember { mutableIntStateOf(1) }       // 1 选源单位，2 选目标单位（关闭动画期间保持不变）
@@ -85,8 +87,6 @@ fun UnitTool(onBack: () -> Unit) {
                 Pill(c.name, {
                     if (i != catIdx) {
                         catIdx = i
-                        fromId = c.defaultFrom
-                        toId = c.defaultTo
                         haptics.tick()
                     }
                 }, selected = i == catIdx)

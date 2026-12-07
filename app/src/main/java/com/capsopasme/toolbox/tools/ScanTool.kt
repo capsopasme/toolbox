@@ -339,7 +339,7 @@ private fun Viewfinder(found: Boolean) {
 }
 
 @Composable
-private fun PermissionPanel(hasCamera: Boolean, asked: Boolean, onRequest: () -> Unit, onSettings: () -> Unit) {
+internal fun PermissionPanel(hasCamera: Boolean, asked: Boolean, onRequest: () -> Unit, onSettings: () -> Unit) {
     val pal = LocalPalette.current
     Column(
         Modifier.fillMaxSize().padding(horizontal = 32.dp),
@@ -370,7 +370,7 @@ private fun PermissionPanel(hasCamera: Boolean, asked: Boolean, onRequest: () ->
 }
 
 @Composable
-private fun ResultSheet(
+internal fun ResultSheet(
     text: String,
     opened: Boolean,
     onCopy: () -> Unit,

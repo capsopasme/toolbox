@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 enum class Ic {
     Ruler, Protractor, Level, Compass, Qr, Scan, Convert, Lock, FileCheck, Dice, Shuffle, Units,
     Back, Copy, Share, Swap, Eye, EyeOff, Torch, Image, Check, Close, Reset, Tune, Plus, Minus,
-    Link, File, Paste, Save, Wifi, Trash, Warning, Flip,
+    Link, File, Paste, Save, Wifi, Trash, Warning, Flip, Undo,
 }
 
 private const val SW = 1.8f
@@ -45,29 +45,47 @@ fun AppIcon(kind: Ic, tint: Color, modifier: Modifier = Modifier, size: Dp = 24.
 private fun DrawScope.drawIc(kind: Ic, c: Color) {
     when (kind) {
         Ic.Ruler -> {
-            line(c) { rrect(2.5f, 7.5f, 21.5f, 16.5f, 2.2f) }
-            line(c) {
-                moveTo(7f, 7.5f); lineTo(7f, 11f)
-                moveTo(11f, 7.5f); lineTo(11f, 12f)
-                moveTo(15f, 7.5f); lineTo(15f, 11f)
-                moveTo(19f, 7.5f); lineTo(19f, 12f)
+            // 斜放的直尺：圆角尺身 + 长短相间的刻度
+            withTransform({ rotate(-45f, Offset(12f, 12f)) }) {
+                line(c) { rrect(1.8f, 8.2f, 22.2f, 15.8f, 2.6f) }
+                line(c) {
+                    moveTo(5.5f, 8.2f); lineTo(5.5f, 11.6f)
+                    moveTo(8.75f, 8.2f); lineTo(8.75f, 10.4f)
+                    moveTo(12f, 8.2f); lineTo(12f, 11.6f)
+                    moveTo(15.25f, 8.2f); lineTo(15.25f, 10.4f)
+                    moveTo(18.5f, 8.2f); lineTo(18.5f, 11.6f)
+                }
             }
         }
         Ic.Protractor -> {
+            // 半圆量角器：弧线 + 底边 + 内侧刻度 + 指针与顶点
             line(c) {
-                arcTo(Rect(Offset(12f, 18f), 9f), 180f, 180f, true)
-                moveTo(2.5f, 18f); lineTo(21.5f, 18f)
-                moveTo(12f, 18f); lineTo(16.6f, 11.6f)
+                moveTo(2.5f, 17.5f)
+                arcTo(Rect(Offset(12f, 17.5f), 9.5f), 180f, 180f, false)
+                lineTo(2.5f, 17.5f)
+                close()
             }
-            dot(c, 12f, 18f, 1.4f)
+            line(c) {
+                for (deg in intArrayOf(30, 60, 90, 120, 150)) {
+                    val r = Math.toRadians(deg.toDouble())
+                    val cs = kotlin.math.cos(r).toFloat()
+                    val sn = kotlin.math.sin(r).toFloat()
+                    moveTo(12f + cs * 9.5f, 17.5f - sn * 9.5f)
+                    lineTo(12f + cs * 7.3f, 17.5f - sn * 7.3f)
+                }
+            }
+            line(c) { moveTo(12f, 17.5f); lineTo(16.6f, 11.6f) }
+            dot(c, 12f, 17.5f, 1.5f)
         }
         Ic.Level -> {
-            line(c) { rrect(2.5f, 8f, 21.5f, 16f, 4f) }
-            line(c) { circle(12f, 12f, 2.2f) }
+            // 水准器：长条尺身 + 玻璃管 + 居中的气泡
+            line(c) { rrect(2f, 8f, 22f, 16f, 4f) }
+            line(c) { rrect(7f, 10.2f, 17f, 13.8f, 1.8f) }
             line(c) {
-                moveTo(7.5f, 10.5f); lineTo(7.5f, 13.5f)
-                moveTo(16.5f, 10.5f); lineTo(16.5f, 13.5f)
+                moveTo(10.2f, 10.2f); lineTo(10.2f, 13.8f)
+                moveTo(13.8f, 10.2f); lineTo(13.8f, 13.8f)
             }
+            dot(c, 12f, 12f, 1.15f)
         }
         Ic.Compass -> {
             line(c) { circle(12f, 12f, 9f) }
@@ -142,6 +160,15 @@ private fun DrawScope.drawIc(kind: Ic, c: Color) {
                 moveTo(3f, 17f); relativeLineTo(3.5f, 0f); relativeCubicTo(1.5f, 0f, 2.5f, -1f, 3.4f, -2.3f)
                 moveTo(14f, 9.3f); relativeCubicTo(0.8f, -1.4f, 1.8f, -2.3f, 3.2f, -2.3f); lineTo(21f, 7f)
                 moveTo(18f, 4f); relativeLineTo(3f, 3f); relativeLineTo(-3f, 3f)
+            }
+        }
+        Ic.Undo -> {
+            line(c) {
+                moveTo(9f, 5f); lineTo(4.5f, 9.5f); lineTo(9f, 14f)
+                moveTo(4.5f, 9.5f); lineTo(14f, 9.5f)
+                cubicTo(18f, 9.5f, 19.5f, 12f, 19.5f, 14.5f)
+                cubicTo(19.5f, 17.5f, 17f, 19.5f, 14f, 19.5f)
+                lineTo(9f, 19.5f)
             }
         }
         Ic.Units, Ic.Swap, Ic.Flip -> {

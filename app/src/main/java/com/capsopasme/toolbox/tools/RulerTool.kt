@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.Ic
 import com.capsopasme.toolbox.ui.ImmersiveEffect
 import com.capsopasme.toolbox.ui.LocalPalette
+import com.capsopasme.toolbox.ui.Pill
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.rememberHaptics
 import kotlin.math.abs
@@ -87,6 +89,10 @@ fun RulerTool(onBack: () -> Unit) {
     var mA by rememberSaveable { mutableFloatStateOf(15f) }
     var mB by rememberSaveable { mutableFloatStateOf(55f) }
     var calibrating by rememberSaveable { mutableStateOf(false) }
+    // 分段接力：每“记一段”就把当前两标线间的长度存进来，总长 = 已记各段之和 + 当前段。
+    var segs by rememberSaveable(stateSaver = listSaver<List<Float>, Float>(save = { it }, restore = { it })) {
+        mutableStateOf(emptyList<Float>())
+    }
 
     ImmersiveEffect()
     BackHandler(enabled = calibrating) { calibrating = false }
@@ -99,6 +105,16 @@ fun RulerTool(onBack: () -> Unit) {
         val dpi = if (vertical) dm.ydpi else dm.xdpi
         val pxPerMm = dpi / 25.4f * calib
         val maxMm = lenPx / pxPerMm
+
+        fun bank() {
+            val seg = abs(mB - mA)
+            if (seg < 0.5f) { haptics.reject(); return }
+            segs = segs + seg
+            // 下一段从起始边重新开始（把手机沿物体平移后继续量），终点标线保持同样的跨度，方便等距接力
+            mA = 0f
+            mB = min(seg, maxMm)
+            haptics.confirm()
+        }
 
         Box(
             Modifier
@@ -131,7 +147,7 @@ fun RulerTool(onBack: () -> Unit) {
         ) {
             RulerTicks(vertical, flip, pxPerMm, Modifier.fillMaxSize())
             RulerMarkers(vertical, flip, pxPerMm, { mA }, { mB }, pal.accent, Modifier.fillMaxSize())
-            RulerReadout(vertical, flip, pxPerMm, lenPx, { mA }, { mB })
+            RulerReadout(vertical, flip, pxPerMm, lenPx, { mA }, { mB }, segs)
         }
 
         // 底部悬浮操作条
@@ -145,7 +161,14 @@ fun RulerTool(onBack: () -> Unit) {
             ) {
                 IconBtn(Ic.Back, onBack)
                 IconBtn(Ic.Flip, { flip = !flip; prefs.rulerFlip = flip; haptics.click() })
-                IconBtn(Ic.Tune, { calibrating = true; haptics.click() }, tint = pal.accent)
+                IconBtn(Ic.Tune, { calibrating = true; haptics.click() })
+                if (segs.isNotEmpty()) {
+                    IconBtn(Ic.Undo, { segs = segs.dropLast(1); haptics.click() })
+                    IconBtn(Ic.Trash, { segs = emptyList(); haptics.click() })
+                }
+                Spacer(Modifier.width(4.dp))
+                Pill(if (segs.isEmpty()) "接力" else "接力 · ${segs.size}", { bank() }, icon = Ic.Plus, selected = true)
+                Spacer(Modifier.width(6.dp))
             }
         }
 
@@ -380,9 +403,12 @@ private fun RulerReadout(
     lenPx: Float,
     getA: () -> Float,
     getB: () -> Float,
+    segs: List<Float>,
 ) {
     val pal = LocalPalette.current
-    val mm = abs(getB() - getA())
+    val seg = abs(getB() - getA())
+    val acc = segs.sum()
+    val total = acc + seg
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier
@@ -397,16 +423,26 @@ private fun RulerReadout(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (segs.isNotEmpty()) {
+                AppText("累计 · ${segs.size} 段已记", style = T.caption, color = pal.accent)
+            }
             Row(verticalAlignment = Alignment.Bottom) {
-                AppText(Fmt.fixed(mm.toDouble(), 1), style = T.bigNumber.copy(fontSize = 40.sp, lineHeight = 46.sp))
+                AppText(Fmt.fixed(total.toDouble(), 1), style = T.bigNumber.copy(fontSize = 40.sp, lineHeight = 46.sp))
                 Spacer(Modifier.width(4.dp))
                 AppText("mm", Modifier.padding(bottom = 8.dp), T.label, pal.textSecondary)
             }
             AppText(
-                Fmt.fixed((mm / 10f).toDouble(), 2) + " cm  ·  " + Fmt.fixed((mm / 25.4f).toDouble(), 3) + " in",
+                Fmt.fixed((total / 10f).toDouble(), 2) + " cm  ·  " + Fmt.fixed((total / 25.4f).toDouble(), 3) + " in",
                 style = T.numberSmall,
                 color = pal.textSecondary,
             )
+            if (segs.isNotEmpty()) {
+                AppText(
+                    "已记 " + Fmt.fixed(acc.toDouble(), 1) + " + 当前 " + Fmt.fixed(seg.toDouble(), 1),
+                    style = T.caption,
+                    color = pal.textTertiary,
+                )
+            }
         }
     }
 }

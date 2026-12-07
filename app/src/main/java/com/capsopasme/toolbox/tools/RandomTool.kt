@@ -24,6 +24,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
+import com.capsopasme.toolbox.data.rememberBoolPref
+import com.capsopasme.toolbox.data.rememberStringPref
 import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.core.Rng
 import com.capsopasme.toolbox.data.copyToClipboard
@@ -52,13 +55,13 @@ fun RandomTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
 
-    var mode by rememberSaveable { mutableIntStateOf(0) }            // 0 整数，1 小数
-    var minText by rememberSaveable { mutableStateOf("1") }
-    var maxText by rememberSaveable { mutableStateOf("100") }
-    var countText by rememberSaveable { mutableStateOf("1") }
-    var digitsText by rememberSaveable { mutableStateOf("2") }
-    var unique by rememberSaveable { mutableStateOf(false) }
-    var sorted by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberIntPref("rnd_mode", 0)            // 0 整数，1 小数
+    var minText by rememberStringPref("rnd_min", "1")
+    var maxText by rememberStringPref("rnd_max", "100")
+    var countText by rememberStringPref("rnd_count", "1")
+    var digitsText by rememberStringPref("rnd_digits", "2")
+    var unique by rememberBoolPref("rnd_unique", false)
+    var sorted by rememberBoolPref("rnd_sorted", false)
 
     var shownList by remember { mutableStateOf<List<String>>(emptyList()) }
     var spinning by remember { mutableStateOf(false) }

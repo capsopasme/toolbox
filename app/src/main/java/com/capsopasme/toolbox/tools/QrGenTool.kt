@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.data.rememberIntPref
+import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.core.QrBits
 import com.capsopasme.toolbox.core.QrEncoder
 import com.capsopasme.toolbox.core.WifiPayload
@@ -67,14 +69,14 @@ fun QrGenTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
 
-    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var mode by rememberIntPref("qr_mode", 0)
     var text by rememberSaveable { mutableStateOf("") }
     var link by rememberSaveable { mutableStateOf("") }
     var ssid by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
-    var security by rememberSaveable { mutableIntStateOf(0) }
-    var hidden by rememberSaveable { mutableStateOf(false) }
-    var level by rememberSaveable { mutableIntStateOf(1) }
+    var security by rememberIntPref("qr_security", 0)
+    var hidden by rememberBoolPref("qr_hidden", false)
+    var level by rememberIntPref("qr_level", 1)
 
     val payload: String = when (mode) {
         0 -> text

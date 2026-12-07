@@ -166,7 +166,7 @@ private fun ToolHost(tool: Tool, onBack: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(
+internal fun HomeScreen(
     scroll: ScrollState,
     playIntro: Boolean,
     onIntroDone: () -> Unit,
