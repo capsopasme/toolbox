@@ -2,6 +2,9 @@ package com.capsopasme.toolbox.tools
 
 import android.hardware.Sensor
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +49,10 @@ import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.ToolScaffold
 import com.capsopasme.toolbox.ui.rememberHaptics
 import com.capsopasme.toolbox.ui.rememberSmooth
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -90,6 +96,8 @@ fun LevelTool(onBack: () -> Unit) {
     // 进入“水平”时给一次确认反馈，离开后再重新武装
     LaunchedEffect(isLevel) { if (isLevel && got) haptics.confirm() }
 
+    val numColor by animateColorAsState(if (isLevel) pal.success else pal.text, tween(240), label = "levelNum")
+
     ToolScaffold("水平仪", onBack, scroll = false) {
         if (!available) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -113,7 +121,7 @@ fun LevelTool(onBack: () -> Unit) {
             AppText(
                 "$big°",
                 style = T.bigNumber,
-                color = if (isLevel) pal.success else pal.text,
+                color = numColor,
             )
             Spacer(Modifier.height(4.dp))
             AppText(
@@ -150,13 +158,31 @@ private fun FlatLevel(getX: () -> Float, getY: () -> Float, level: Boolean) {
     val pal = LocalPalette.current
     val bx = rememberSmooth(tauMs = 70f, eps = 0.002f) { getX() }
     val by = rememberSmooth(tauMs = 70f, eps = 0.002f) { getY() }
-    val levelColor = if (level) pal.success else pal.accent
+    val levelColor by animateColorAsState(if (level) pal.success else pal.accent, tween(260), label = "levelColor")
+    // 进入水平时目标圈“咬合”一下：先过冲再回稳
+    val lock by animateFloatAsState(if (level) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 260f), label = "levelLock")
     Canvas(Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val r = min(size.width, size.height) / 2f - 4.dp.toPx()
         val stroke = 1.5.dp.toPx()
+        val lk = lock
         drawCircle(pal.surface, r, c)
         drawCircle(pal.hairline, r, c, style = Stroke(stroke))
+        // 外圈刻度：每 5° 一格，每 30° 一长格
+        for (i in 0 until 72) {
+            val th = i * (2.0 * PI / 72.0)
+            val cs = cos(th).toFloat()
+            val sn = sin(th).toFloat()
+            val long = i % 6 == 0
+            val len = if (long) 10.dp.toPx() else 5.dp.toPx()
+            val r0 = r - 6.dp.toPx()
+            drawLine(
+                if (long) pal.textTertiary else pal.hairline,
+                Offset(c.x + cs * r0, c.y + sn * r0),
+                Offset(c.x + cs * (r0 - len), c.y + sn * (r0 - len)),
+                1.dp.toPx(),
+            )
+        }
         drawCircle(pal.hairline, r * 0.66f, c, style = Stroke(stroke))
         drawCircle(pal.hairline, r * 0.33f, c, style = Stroke(stroke))
         drawLine(pal.hairline, Offset(c.x - r, c.y), Offset(c.x + r, c.y), stroke)
@@ -164,7 +190,8 @@ private fun FlatLevel(getX: () -> Float, getY: () -> Float, level: Boolean) {
         // 目标圈（±0.5°）
         val range = 8f                       // 满量程 8°
         val targetR = r * 0.5f / range
-        drawCircle(levelColor.copy(alpha = 0.9f), targetR + 14.dp.toPx(), c, style = Stroke(2.dp.toPx()))
+        drawCircle(levelColor.copy(alpha = 0.14f * lk), targetR + 14.dp.toPx(), c)
+        drawCircle(levelColor.copy(alpha = 0.9f), targetR + 14.dp.toPx(), c, style = Stroke((2f + 2f * lk).dp.toPx()))
         // 气泡
         val bubbleR = 22.dp.toPx()
         var dx = bx.value
@@ -192,7 +219,7 @@ private fun UprightLevel(getAngle: () -> Float, level: Boolean) {
         cont[0] += Motion.wrapDiff(getAngle(), cont[0])
         cont[0]
     }
-    val color = if (level) pal.success else pal.accent
+    val color by animateColorAsState(if (level) pal.success else pal.accent, tween(260), label = "uprightColor")
     Canvas(Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val half = size.width / 2f - 8.dp.toPx()

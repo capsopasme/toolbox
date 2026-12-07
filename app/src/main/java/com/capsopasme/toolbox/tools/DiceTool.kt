@@ -47,6 +47,7 @@ import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.Pill
+import com.capsopasme.toolbox.ui.RollingText
 import com.capsopasme.toolbox.ui.Segmented
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.ToolScaffold
@@ -156,7 +157,7 @@ private fun CoinPane() {
     }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppText(
+        RollingText(
             when (last) { 1 -> "正面"; 0 -> "反面"; else -> "点击硬币或按钮" },
             style = T.heading,
             color = if (last == -1) pal.textSecondary else pal.text,
@@ -252,7 +253,7 @@ private fun CoinFace(front: Boolean, modifier: Modifier) {
 private fun Tally(label: String, n: Int) {
     val pal = LocalPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        AppText("$n", style = T.midNumber)
+        RollingText("$n", style = T.midNumber)
         AppText(label, style = T.caption, color = pal.textSecondary)
     }
 }
@@ -325,7 +326,7 @@ private fun DicePane() {
         Spacer(Modifier.height(22.dp))
         val total = values.sum()
         if (values.size == count && !rolling) {
-            AppText("$total", style = T.bigNumber)
+            RollingText("$total", style = T.bigNumber)
             AppText(if (count > 1) "合计（${values.joinToString(" + ")}）" else "点数", style = T.caption, color = pal.textSecondary)
         } else {
             AppText(if (rolling) " " else "点击按钮开始", style = T.bigNumber.copy(fontSize = 20.sp, lineHeight = 58.sp), color = pal.textSecondary)
@@ -355,7 +356,8 @@ private fun Die(value: Int, sides: Int, index: Int, rollKey: Int) {
                 scaleY = s
             }
             .clip(RoundedCornerShape(22.dp))
-            .background(pal.surface),
+            .background(pal.surface)
+            .border(1.dp, pal.hairline, RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (sides == 6 && value in 1..6) {

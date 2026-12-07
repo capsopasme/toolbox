@@ -7,24 +7,24 @@
     <!-- 工具箱：提手 + 箱体 + 腰线 + 搭扣（扁平、圆角，位于 66dp 安全区内） -->
     <path
         android:pathData="M41,40 L41,34 Q41,29 46,29 L62,29 Q67,29 67,34 L67,40"
-        android:strokeColor="#FFB9C2D6"
+        android:strokeColor="#FFF3F1EC"
         android:strokeWidth="5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:fillColor="#FFF2F4F8"
+        android:fillColor="#FFF3F1EC"
         android:pathData="M32,38 L76,38 Q84,38 84,46 L84,68 Q84,76 76,76 L32,76 Q24,76 24,68 L24,46 Q24,38 32,38 Z" />
     <!-- 上盖与下箱之间的腰线 -->
     <path
         android:pathData="M24,55 L84,55"
-        android:strokeColor="#FF111318"
+        android:strokeColor="#FF16150F"
         android:strokeWidth="3"
         android:strokeLineCap="butt" />
     <!-- 搭扣 -->
     <path
-        android:fillColor="#FF6C9BFF"
+        android:fillColor="#FFE2492B"
         android:pathData="M47,49 L61,49 Q64,49 64,52 L64,62 Q64,65 61,65 L47,65 Q44,65 44,62 L44,52 Q44,49 47,49 Z" />
     <path
-        android:fillColor="#FF111318"
+        android:fillColor="#FF16150F"
         android:pathData="M52.5,55.5 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z" />
 </vector>

@@ -61,12 +61,14 @@ import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.ui.AppSlider
 import com.capsopasme.toolbox.ui.AppText
+import com.capsopasme.toolbox.ui.DockBar
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.Ic
 import com.capsopasme.toolbox.ui.ImmersiveEffect
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.Pill
+import com.capsopasme.toolbox.ui.panel
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.rememberHaptics
 import kotlin.math.abs
@@ -152,19 +154,13 @@ fun RulerTool(onBack: () -> Unit) {
 
         // 底部悬浮操作条
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 20.dp), contentAlignment = Alignment.BottomCenter) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(pal.surface.copy(alpha = 0.94f))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconBtn(Ic.Back, onBack)
-                IconBtn(Ic.Flip, { flip = !flip; prefs.rulerFlip = flip; haptics.click() })
-                IconBtn(Ic.Tune, { calibrating = true; haptics.click() })
+            DockBar {
+                IconBtn(Ic.Back, onBack, tint = pal.bg)
+                IconBtn(Ic.Flip, { flip = !flip; prefs.rulerFlip = flip; haptics.click() }, tint = pal.bg)
+                IconBtn(Ic.Tune, { calibrating = true; haptics.click() }, tint = pal.bg)
                 if (segs.isNotEmpty()) {
-                    IconBtn(Ic.Undo, { segs = segs.dropLast(1); haptics.click() })
-                    IconBtn(Ic.Trash, { segs = emptyList(); haptics.click() })
+                    IconBtn(Ic.Undo, { segs = segs.dropLast(1); haptics.click() }, tint = pal.bg)
+                    IconBtn(Ic.Trash, { segs = emptyList(); haptics.click() }, tint = pal.bg)
                 }
                 Spacer(Modifier.width(4.dp))
                 Pill(if (segs.isEmpty()) "接力" else "接力 · ${segs.size}", { bank() }, icon = Ic.Plus, selected = true)
@@ -380,6 +376,8 @@ private fun RulerMarkers(
         val sw = 2.dp.toPx()
         val hr = 11.dp.toPx()
         fun marker(p: Float) {
+            // 抓手外圈的一层淡光晕，让两条标线在刻度里更容易找到
+            drawCircle(accent.copy(alpha = 0.16f), hr + 7.dp.toPx(), if (vertical) Offset(size.width / 2f, p) else Offset(p, size.height / 2f))
             if (vertical) {
                 drawLine(accent, Offset(0f, p), Offset(size.width, p), sw)
                 drawCircle(Color.White, hr, Offset(size.width / 2f, p))
@@ -418,9 +416,8 @@ private fun RulerReadout(
                     val shift = ((a + b) / 2f - lenPx / 2f).roundToInt()
                     if (vertical) IntOffset(0, shift) else IntOffset(shift, 0)
                 }
-                .clip(RoundedCornerShape(20.dp))
-                .background(pal.surface.copy(alpha = 0.94f))
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .panel(24.dp)
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (segs.isNotEmpty()) {

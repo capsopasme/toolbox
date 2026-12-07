@@ -95,7 +95,7 @@ fun CompassTool(onBack: () -> Unit) {
 
     val labelStyle = remember(pal) { TextStyle(color = pal.textSecondary, fontSize = 11.sp, fontFeatureSettings = "tnum") }
     val cardStyle = remember(pal) { TextStyle(color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Medium) }
-    val northStyle = remember(pal) { TextStyle(color = pal.danger, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    val northStyle = remember(pal) { TextStyle(color = pal.accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
 
     ToolScaffold("指南针", onBack, scroll = false) {
         if (!available) {
@@ -152,6 +152,7 @@ fun CompassTool(onBack: () -> Unit) {
                             onDrawBehind {
                                 drawCircle(surface, r, c)
                                 drawCircle(ring, r, c, style = Stroke(1.dp.toPx()))
+                                drawCircle(ring, r - 66f * d, c, style = Stroke(1.dp.toPx()))
                                 drawPath(ticks, tickColor, style = Stroke(1.dp.toPx(), cap = StrokeCap.Butt))
                                 drawPath(major, majorColor, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Butt))
                                 for ((deg, lay) in labs) {

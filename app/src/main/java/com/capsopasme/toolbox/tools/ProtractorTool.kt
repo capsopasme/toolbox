@@ -43,11 +43,13 @@ import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.core.Motion
 import com.capsopasme.toolbox.ui.AppText
+import com.capsopasme.toolbox.ui.DockBar
 import com.capsopasme.toolbox.ui.Ic
 import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.ImmersiveEffect
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.T
+import com.capsopasme.toolbox.ui.panel
 import com.capsopasme.toolbox.ui.rememberHaptics
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -222,9 +224,8 @@ fun ProtractorTool(onBack: () -> Unit) {
             val main = if (cw <= 180f) cw else 360f - cw
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(pal.surface.copy(alpha = 0.94f))
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                    .panel(24.dp)
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -241,14 +242,8 @@ fun ProtractorTool(onBack: () -> Unit) {
 
         // 底部操作条
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 20.dp), contentAlignment = Alignment.BottomCenter) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(pal.surface.copy(alpha = 0.94f))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconBtn(Ic.Back, onBack)
+            DockBar {
+                IconBtn(Ic.Back, onBack, tint = pal.bg)
                 IconBtn(Ic.Swap, {
                     val t = alpha; alpha = beta; beta = t
                     haptics.click()
@@ -256,7 +251,7 @@ fun ProtractorTool(onBack: () -> Unit) {
                 IconBtn(Ic.Reset, {
                     alpha = 0f; beta = 315f; vx = 0.5f; vy = 0.5f
                     haptics.click()
-                })
+                }, tint = pal.bg)
             }
         }
     }
