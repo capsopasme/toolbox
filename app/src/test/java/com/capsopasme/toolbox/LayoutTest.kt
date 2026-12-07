@@ -75,6 +75,7 @@ class LayoutTest {
     val rule = createComposeRule()
 
     private val problems = ArrayList<String>()
+    private val wraps = LinkedHashSet<String>()
     private lateinit var prefs: Prefs
 
     private fun host(setup: (Prefs) -> Unit = {}, content: @Composable () -> Unit) {
@@ -109,12 +110,15 @@ class LayoutTest {
             val lw = l.size.width
             val lh = l.size.height
             val ellipsized = (0 until l.lineCount).any { l.isLineEllipsized(it) }
-            if (lw > nw + 1 || lh > nh + 1 || ellipsized) fail("被裁切（节点 ${nw}×${nh}，文字 ${lw}×${lh}，省略=$ellipsized）")
+            val editable = SemanticsActions.SetText in n.config
+            val longToken = text.none { it.isWhitespace() } && text.all { it.code < 128 } && text.length > 14
+            if (l.lineCount > 1 && !longToken) wraps += "[$screen] ${l.lineCount}行：「${text.replace("\n", "⏎").take(40)}」"
+            if (!editable && (lw > nw + 1 || lh > nh + 1 || ellipsized)) fail("被裁切（节点 ${nw}×${nh}，文字 ${lw}×${lh}，省略=$ellipsized）")
             if (text !in allowOutside && (b.left < -1f || b.right > rootW + 1f)) {
                 fail("超出屏幕宽度（left=${b.left.toInt()} right=${b.right.toInt()} 屏宽=$rootW）")
             }
             if (text.none { it.isWhitespace() } && text.length <= 14 && l.lineCount > 1) fail("被意外折成 ${l.lineCount} 行")
-            if (l.lineCount > 1) {
+            if (l.lineCount > 1 && !longToken) {
                 val last = l.lineCount - 1
                 if (l.getLineEnd(last) - l.getLineStart(last) <= 1) fail("末行只剩一个字")
             }
@@ -122,7 +126,7 @@ class LayoutTest {
     }
 
     private fun finish() {
-        assertTrue("\n" + problems.joinToString("\n"), problems.isEmpty())
+        assertTrue("\n" + problems.joinToString("\n") + "\nWRAPS\n" + wraps.joinToString("\n"), problems.isEmpty() && wraps.isEmpty())
     }
 
     private fun addSensors(vararg types: Int) {
@@ -156,21 +160,6 @@ class LayoutTest {
         val w = layout.getLineRight(0) - layout.getLineLeft(0)
         val expected = 8 * 16f * 2.625f
         assertTrue("字体测量不可信：8 个汉字宽 $w px，期望约 $expected px", w > expected * 0.85f && w < expected * 1.15f)
-    }
-
-    @Test
-    fun diagnostics() {
-        host { HomeScreen(scroll = rememberScrollState(), playIntro = false, onIntroDone = {}, onOpen = {}) }
-        rule.waitForIdle()
-        val sb = StringBuilder()
-        val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
-        for (n in nodes.take(8)) {
-            val out = ArrayList<TextLayoutResult>()
-            n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
-            val l = out.first()
-            sb.append("「${l.layoutInput.text.text}」node=${n.size} layout=${l.size} lines=${l.lineCount} vo=${l.hasVisualOverflow} cons=${l.layoutInput.constraints} fs=${l.layoutInput.style.fontSize} lh=${l.layoutInput.style.lineHeight}\n")
-        }
-        assertTrue("DIAG\n$sb", false)
     }
 
     // ───────── 首页 ─────────

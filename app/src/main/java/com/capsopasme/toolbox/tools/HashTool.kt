@@ -271,7 +271,8 @@ fun HashTool(onBack: () -> Unit) {
                     { expected = it.take(600) },
                     Modifier.fillMaxWidth(),
                     placeholder = "粘贴官方给出的校验值",
-                    singleLine = true,
+                    minLines = 1,
+                    maxLines = 4,
                     mono = true,
                     trailing = {
                         IconBtn(Ic.Paste, {
