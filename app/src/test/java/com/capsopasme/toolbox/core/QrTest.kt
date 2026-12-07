@@ -105,7 +105,7 @@ class QrTest {
     @Test
     fun wifi_payloadEscapesSpecialCharacters() {
         assertEquals(
-            "WIFI:T:WPA;S:My\;Net\\:5G;P:p\\\\a\\\"s\\,s;;",
+            "WIFI:T:WPA;S:My\\;Net\\:5G;P:p\\\\a\\\"s\\,s;;",
             WifiPayload.build("My;Net:5G", "p\\a\"s,s", 0, false),
         )
     }
