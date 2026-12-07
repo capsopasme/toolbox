@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
@@ -101,7 +104,12 @@ class LayoutTest {
             fun fail(msg: String) {
                 problems += "[$screen] 「${text.replace("\n", "⏎").take(36)}」$msg"
             }
-            if (l.hasVisualOverflow) fail("被裁切")
+            val nw = n.size.width
+            val nh = n.size.height
+            val lw = l.size.width
+            val lh = l.size.height
+            val ellipsized = (0 until l.lineCount).any { l.isLineEllipsized(it) }
+            if (lw > nw + 1 || lh > nh + 1 || ellipsized) fail("被裁切（节点 ${nw}×${nh}，文字 ${lw}×${lh}，省略=$ellipsized）")
             if (text !in allowOutside && (b.left < -1f || b.right > rootW + 1f)) {
                 fail("超出屏幕宽度（left=${b.left.toInt()} right=${b.right.toInt()} 屏宽=$rootW）")
             }
@@ -148,6 +156,21 @@ class LayoutTest {
         val w = layout.getLineRight(0) - layout.getLineLeft(0)
         val expected = 8 * 16f * 2.625f
         assertTrue("字体测量不可信：8 个汉字宽 $w px，期望约 $expected px", w > expected * 0.85f && w < expected * 1.15f)
+    }
+
+    @Test
+    fun diagnostics() {
+        host { HomeScreen(scroll = rememberScrollState(), playIntro = false, onIntroDone = {}, onOpen = {}) }
+        rule.waitForIdle()
+        val sb = StringBuilder()
+        val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
+        for (n in nodes.take(8)) {
+            val out = ArrayList<TextLayoutResult>()
+            n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
+            val l = out.first()
+            sb.append("「${l.layoutInput.text.text}」node=${n.size} layout=${l.size} lines=${l.lineCount} vo=${l.hasVisualOverflow} cons=${l.layoutInput.constraints} fs=${l.layoutInput.style.fontSize} lh=${l.layoutInput.style.lineHeight}\n")
+        }
+        assertTrue("DIAG\n$sb", false)
     }
 
     // ───────── 首页 ─────────
@@ -245,22 +268,27 @@ class LayoutTest {
 
     @Test
     fun scanResultSheets() {
-        for ((name, text) in listOf(
+        val cases = listOf(
             "链接" to "https://www.example.com/path?a=1",
             "可疑链接" to "http://www.bank.com@evil.example/login",
             "文本" to "WIFI:T:WPA;S:Home;P:12345678;;",
-        )) {
-            rule.setContent {
-                val p = remember { Prefs(RuntimeEnvironment.getApplication()) }
-                CompositionLocalProvider(LocalPrefs provides p, LocalToast provides { }) {
-                    ToolboxTheme {
-                        Column(Modifier.padding(horizontal = 20.dp)) {
-                            ResultSheet(text = text, opened = Links.parse(text) != null, onCopy = {}, onOpen = {}, onContinue = {})
-                        }
+        )
+        var idx by mutableStateOf(0)
+        rule.setContent {
+            val p = remember { Prefs(RuntimeEnvironment.getApplication()) }
+            CompositionLocalProvider(LocalPrefs provides p, LocalToast provides { }) {
+                ToolboxTheme {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
+                        val text = cases[idx].second
+                        ResultSheet(text = text, opened = Links.parse(text) != null, onCopy = {}, onOpen = {}, onContinue = {})
                     }
                 }
             }
-            audit("扫码结果·$name")
+        }
+        for (i in cases.indices) {
+            idx = i
+            rule.waitForIdle()
+            audit("扫码结果·${cases[i].first}")
         }
         finish()
     }
