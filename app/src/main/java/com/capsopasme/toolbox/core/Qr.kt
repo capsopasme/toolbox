@@ -1,0 +1,172 @@
+package com.capsopasme.toolbox.core
+
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.ChecksumException
+import com.google.zxing.DecodeHintType
+import com.google.zxing.EncodeHintType
+import com.google.zxing.FormatException
+import com.google.zxing.LuminanceSource
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.util.EnumMap
+
+/** 二维码模块矩阵（不含静区）。 */
+class QrBits(val size: Int, private val bits: BooleanArray) {
+    operator fun get(x: Int, y: Int): Boolean = bits[y * size + x]
+}
+
+object QrEncoder {
+    /** [level] 0..3 → L / M / Q / H。内容过长会抛异常。 */
+    fun encode(text: String, level: Int): QrBits {
+        require(text.isNotEmpty()) { "empty" }
+        val ec = when (level) {
+            0 -> ErrorCorrectionLevel.L
+            1 -> ErrorCorrectionLevel.M
+            2 -> ErrorCorrectionLevel.Q
+            else -> ErrorCorrectionLevel.H
+        }
+        val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java)
+        hints[EncodeHintType.ERROR_CORRECTION] = ec
+        hints[EncodeHintType.CHARACTER_SET] = "UTF-8"
+        hints[EncodeHintType.MARGIN] = 0
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+        val n = m.width
+        val bits = BooleanArray(n * n)
+        for (y in 0 until n) for (x in 0 until n) bits[y * n + x] = m.get(x, y)
+        return QrBits(n, bits)
+    }
+}
+
+/** Wi‑Fi 二维码载荷：`WIFI:T:WPA;S:名称;P:密码;H:true;;` */
+object WifiPayload {
+    private fun esc(s: String): String {
+        val sb = StringBuilder(s.length + 4)
+        for (c in s) {
+            if (c == '\\' || c == ';' || c == ',' || c == ':' || c == '"') sb.append('\\')
+            sb.append(c)
+        }
+        return sb.toString()
+    }
+
+    /** [security]：0 = WPA/WPA2/WPA3，1 = WEP，2 = 无密码。 */
+    fun build(ssid: String, password: String, security: Int, hidden: Boolean): String {
+        val t = when (security) {
+            0 -> "WPA"
+            1 -> "WEP"
+            else -> "nopass"
+        }
+        val sb = StringBuilder("WIFI:T:").append(t).append(";S:").append(esc(ssid)).append(';')
+        if (security != 2) sb.append("P:").append(esc(password)).append(';')
+        if (hidden) sb.append("H:true;")
+        sb.append(';')
+        return sb.toString()
+    }
+}
+
+object QrDecoder {
+    private val FORMATS = listOf(
+        BarcodeFormat.QR_CODE,
+        BarcodeFormat.DATA_MATRIX,
+        BarcodeFormat.AZTEC,
+        BarcodeFormat.PDF_417,
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.CODE_128,
+        BarcodeFormat.CODE_39,
+    )
+
+    private fun newReader(tryHarder: Boolean): MultiFormatReader {
+        val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java)
+        hints[DecodeHintType.POSSIBLE_FORMATS] = FORMATS
+        hints[DecodeHintType.TRY_HARDER] = tryHarder
+        hints[DecodeHintType.CHARACTER_SET] = "UTF-8"
+        return MultiFormatReader().also { it.setHints(hints) }
+    }
+
+    private fun decodeOne(reader: MultiFormatReader, bitmap: BinaryBitmap): String? = try {
+        reader.decodeWithState(bitmap).text
+    } catch (e: NotFoundException) {
+        null
+    } catch (e: ChecksumException) {
+        null
+    } catch (e: FormatException) {
+        null
+    } finally {
+        reader.reset()
+    }
+
+    /** 相机逐帧解码器：每个实例只在一个线程里使用。 */
+    class Live {
+        private val reader = newReader(false)
+        private var frame = 0
+
+        fun decode(source: LuminanceSource): String? {
+            frame++
+            decodeOne(reader, BinaryBitmap(HybridBinarizer(source)))?.let { return it }
+            // 反色码（深底浅码）较少见，隔几帧才试一次，省电。
+            if (frame % 3 == 0) {
+                decodeOne(reader, BinaryBitmap(HybridBinarizer(source.invert())))?.let { return it }
+            }
+            return null
+        }
+    }
+
+    /** 静态图片解码（相册选图）：多种二值化 + 反色，尽量识别。 */
+    fun decodeImage(pixels: IntArray, width: Int, height: Int): String? {
+        val reader = newReader(true)
+        val src: LuminanceSource = RGBLuminanceSource(width, height, pixels)
+        decodeOne(reader, BinaryBitmap(HybridBinarizer(src)))?.let { return it }
+        decodeOne(reader, BinaryBitmap(GlobalHistogramBinarizer(src)))?.let { return it }
+        val inv = src.invert()
+        decodeOne(reader, BinaryBitmap(HybridBinarizer(inv)))?.let { return it }
+        return decodeOne(reader, BinaryBitmap(GlobalHistogramBinarizer(inv)))
+    }
+}
+
+/** 扫码结果里的链接分析。只认 http/https 与 `www.` 开头的网址。 */
+data class UrlInfo(val url: String, val host: String, val warnings: Set<Warning>) {
+    enum class Warning { UserInfo, Idn, Insecure }
+
+    /** 有“带账号的网址”或“国际化域名”这类常见钓鱼特征时，不自动跳转。 */
+    val suspicious: Boolean get() = Warning.UserInfo in warnings || Warning.Idn in warnings
+}
+
+object Links {
+    fun parse(text: String): UrlInfo? {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 4096 || t.any { it.isWhitespace() || it.isISOControl() }) return null
+        val url = when {
+            t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true) -> t
+            t.startsWith("www.", ignoreCase = true) -> "https://$t"
+            else -> return null
+        }
+        val rest = url.substring(url.indexOf("://") + 3)
+        val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.isEmpty()) return null
+        val hasUserInfo = authority.contains('@')
+        val hostPort = authority.substringAfterLast('@')
+        val host = if (hostPort.startsWith("[")) {
+            val end = hostPort.indexOf(']')
+            if (end < 0) return null
+            hostPort.substring(0, end + 1)
+        } else {
+            hostPort.substringBefore(':')
+        }
+        if (host.isEmpty() || host == ".") return null
+        val warnings = LinkedHashSet<UrlInfo.Warning>()
+        if (hasUserInfo) warnings += UrlInfo.Warning.UserInfo
+        if (host.any { it.code > 127 } || host.split('.').any { it.startsWith("xn--", ignoreCase = true) }) {
+            warnings += UrlInfo.Warning.Idn
+        }
+        if (url.startsWith("http://", ignoreCase = true)) warnings += UrlInfo.Warning.Insecure
+        return UrlInfo(url, host, warnings)
+    }
+}

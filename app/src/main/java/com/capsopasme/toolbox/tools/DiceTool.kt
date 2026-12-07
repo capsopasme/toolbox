@@ -1,0 +1,308 @@
+package com.capsopasme.toolbox.tools
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.core.Rng
+import com.capsopasme.toolbox.ui.AppText
+import com.capsopasme.toolbox.ui.Ic
+import com.capsopasme.toolbox.ui.IconBtn
+import com.capsopasme.toolbox.ui.FlatButton
+import com.capsopasme.toolbox.ui.LocalPalette
+import com.capsopasme.toolbox.ui.Pill
+import com.capsopasme.toolbox.ui.Segmented
+import com.capsopasme.toolbox.ui.T
+import com.capsopasme.toolbox.ui.ToolScaffold
+import com.capsopasme.toolbox.ui.pressable
+import com.capsopasme.toolbox.ui.rememberHaptics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+
+@Composable
+fun DiceTool(onBack: () -> Unit) {
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    ToolScaffold("抛硬币 / 骰子", onBack) {
+        Spacer(Modifier.height(4.dp))
+        Segmented(listOf("硬币", "骰子"), mode, { mode = it })
+        Spacer(Modifier.height(20.dp))
+        if (mode == 0) CoinPane() else DicePane()
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+// ───────────────────────── 硬币 ─────────────────────────
+
+@Composable
+private fun CoinPane() {
+    val pal = LocalPalette.current
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+
+    var heads by rememberSaveable { mutableIntStateOf(0) }
+    var tails by rememberSaveable { mutableIntStateOf(0) }
+    var faceUp by rememberSaveable { mutableStateOf(true) }          // 当前朝上：正面？
+    var flipping by remember { mutableStateOf(false) }
+    var last by rememberSaveable { mutableIntStateOf(-1) }           // -1 还没抛过，0 反，1 正
+
+    // 累计旋转角度（度）。正面朝上对应 360 的整数倍，反面对应 180 + 360k。
+    val rot = remember { Animatable(if (faceUp) 0f else 180f) }
+    val lift = remember { Animatable(0f) }
+
+    fun flip() {
+        if (flipping) return
+        flipping = true
+        val nextHeads = Rng.coin()
+        scope.launch {
+            haptics.tick()
+            val cur = rot.value
+            val turns = 4 + Rng.nextInt(3)                          // 4~6 圈
+            var target = (Math.floor((cur / 360f).toDouble()).toFloat() + turns) * 360f
+            if (!nextHeads) target += 180f
+            launch {
+                lift.snapTo(0f)
+                lift.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
+            }
+            rot.animateTo(target, tween(1100, easing = FastOutSlowInEasing))
+            faceUp = nextHeads
+            last = if (nextHeads) 1 else 0
+            if (nextHeads) heads++ else tails++
+            lift.snapTo(0f)
+            haptics.thud()
+            flipping = false
+        }
+    }
+
+    Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
+        // 硬币
+        Box(
+            Modifier
+                .size(188.dp)
+                .graphicsLayer {
+                    val p = lift.value
+                    translationY = -sin(PI * p).toFloat() * 70.dp.toPx()
+                    val s = 1f + 0.12f * sin(PI * p).toFloat()
+                    scaleX = s
+                    scaleY = s
+                    rotationX = rot.value
+                    cameraDistance = 14f * density
+                }
+                .pressable(pressedScale = 0.97f, onClick = { flip() }),
+            contentAlignment = Alignment.Center,
+        ) {
+            val a = ((rot.value % 360f) + 360f) % 360f
+            val front = a < 90f || a > 270f
+            CoinFace(front = front, modifier = Modifier.graphicsLayer { rotationX = if (front) 0f else 180f })
+        }
+    }
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        AppText(
+            when (last) { 1 -> "正面"; 0 -> "反面"; else -> "点击硬币或按钮" },
+            style = T.heading,
+            color = if (last == -1) pal.textSecondary else pal.text,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tally("正", heads)
+            Tally("反", tails)
+        }
+        Spacer(Modifier.height(24.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlatButton("清零", { heads = 0; tails = 0; last = -1; haptics.click() }, Modifier.weight(1f), primary = false, icon = Ic.Reset, enabled = !flipping && (heads + tails > 0))
+            FlatButton("抛硬币", { flip() }, Modifier.weight(2f), icon = Ic.Dice, enabled = !flipping)
+        }
+    }
+}
+
+@Composable
+private fun CoinFace(front: Boolean, modifier: Modifier) {
+    val pal = LocalPalette.current
+    val bg = if (front) pal.accent else pal.surface
+    val fg = if (front) pal.onAccent else pal.accent
+    Box(
+        modifier
+            .size(188.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(6.dp, pal.accent, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 内圈
+        Box(Modifier.size(150.dp).border(1.5.dp, fg.copy(alpha = 0.35f), CircleShape))
+        AppText(
+            if (front) "正" else "反",
+            style = TextStyle(fontSize = 84.sp, fontWeight = FontWeight.Light),
+            color = fg,
+        )
+    }
+}
+
+@Composable
+private fun Tally(label: String, n: Int) {
+    val pal = LocalPalette.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        AppText("$n", style = T.midNumber)
+        AppText(label, style = T.caption, color = pal.textSecondary)
+    }
+}
+
+// ───────────────────────── 骰子 ─────────────────────────
+
+private val SIDES = listOf(4, 6, 8, 10, 12, 20)
+
+@Composable
+private fun DicePane() {
+    val pal = LocalPalette.current
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+
+    var count by rememberSaveable { mutableIntStateOf(2) }
+    var sides by rememberSaveable { mutableIntStateOf(6) }
+    var values by remember { mutableStateOf(listOf<Int>()) }
+    var rolling by remember { mutableStateOf(false) }
+    var rollKey by remember { mutableIntStateOf(0) }
+
+    // 面数或数量变化后，旧结果作废
+    LaunchedEffect(count, sides) {
+        if (values.size != count || values.any { it > sides }) values = emptyList()
+    }
+
+    fun roll() {
+        if (rolling) return
+        rolling = true
+        rollKey++
+        val n = count
+        val s = sides
+        scope.launch {
+            haptics.tick()
+            // 滚动期间数字快速变化，最后落定到真正的随机结果
+            repeat(8) { i ->
+                values = List(n) { Rng.nextInt(s) + 1 }
+                if (i == 2 || i == 5) haptics.tick()
+                delay(70)
+            }
+            values = List(n) { Rng.nextInt(s) + 1 }
+            haptics.thud()
+            rolling = false
+        }
+    }
+
+    // 数量
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        AppText("数量", Modifier.weight(1f), T.body)
+        IconBtn(Ic.Minus, { if (count > 1) { count--; haptics.tick() } }, enabled = count > 1 && !rolling, background = pal.surfaceAlt, size = 40.dp, iconSize = 20.dp)
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { AppText("$count", style = T.title) }
+        IconBtn(Ic.Plus, { if (count < 6) { count++; haptics.tick() } }, enabled = count < 6 && !rolling, background = pal.surfaceAlt, size = 40.dp, iconSize = 20.dp)
+    }
+    Spacer(Modifier.height(14.dp))
+    // 面数
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (s in SIDES) Pill("D$s", { if (!rolling) { sides = s; haptics.tick() } }, selected = sides == s)
+    }
+
+    Spacer(Modifier.height(24.dp))
+    // 骰子网格：每行最多 3 个
+    val shown = if (values.size == count) values else List(count) { 0 }
+    val rows = shown.withIndex().toList().chunked(3)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        for ((ri, row) in rows.withIndex()) {
+            if (ri > 0) Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                for ((idx, v) in row) Die(value = v, sides = sides, index = idx, rollKey = rollKey)
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        val total = values.sum()
+        if (values.size == count && !rolling) {
+            AppText("$total", style = T.bigNumber)
+            AppText(if (count > 1) "合计（${values.joinToString(" + ")}）" else "点数", style = T.caption, color = pal.textSecondary)
+        } else {
+            AppText(if (rolling) " " else "点击按钮开始", style = T.bigNumber.copy(fontSize = 20.sp, lineHeight = 58.sp), color = pal.textSecondary)
+        }
+    }
+    Spacer(Modifier.height(22.dp))
+    FlatButton(if (rolling) "掷骰中…" else "掷骰子", { roll() }, Modifier.fillMaxWidth(), icon = Ic.Dice, enabled = !rolling)
+}
+
+@Composable
+private fun Die(value: Int, sides: Int, index: Int, rollKey: Int) {
+    val pal = LocalPalette.current
+    val rot = remember { Animatable(0f) }
+    LaunchedEffect(rollKey) {
+        if (rollKey > 0) {
+            rot.snapTo(0f)
+            rot.animateTo(if (index % 2 == 0) 360f else -360f, tween(620, easing = FastOutSlowInEasing))
+        }
+    }
+    Box(
+        Modifier
+            .size(92.dp)
+            .graphicsLayer {
+                rotationZ = rot.value
+                val s = 1f + 0.10f * sin(PI * abs(rot.value) / 360.0).toFloat()
+                scaleX = s
+                scaleY = s
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(pal.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (sides == 6 && value in 1..6) {
+            Pips(value, pal.text)
+        } else {
+            AppText(if (value == 0) "·" else "$value", style = T.midNumber.copy(fontSize = 34.sp), color = pal.text)
+        }
+    }
+}
+
+@Composable
+private fun Pips(n: Int, color: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(92.dp)) {
+        val g = size.width / 4f
+        fun p(c: Int, r: Int) = Offset(g * (c + 1), g * (r + 1))
+        val pts = when (n) {
+            1 -> listOf(p(1, 1))
+            2 -> listOf(p(0, 0), p(2, 2))
+            3 -> listOf(p(0, 0), p(1, 1), p(2, 2))
+            4 -> listOf(p(0, 0), p(2, 0), p(0, 2), p(2, 2))
+            5 -> listOf(p(0, 0), p(2, 0), p(1, 1), p(0, 2), p(2, 2))
+            else -> listOf(p(0, 0), p(2, 0), p(0, 1), p(2, 1), p(0, 2), p(2, 2))
+        }
+        for (o in pts) drawCircle(color, size.width * 0.075f, o)
+    }
+}
