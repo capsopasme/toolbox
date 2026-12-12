@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,11 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTextInput
 import com.capsopasme.toolbox.audio.RainPlayer
 import com.capsopasme.toolbox.data.LocalPrefs
@@ -50,7 +48,7 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "w411dp-h914dp-420dpi")
 class ShotTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     companion object {
         init {
@@ -77,7 +75,10 @@ class ShotTest {
     private fun shot(name: String) {
         rule.waitForIdle()
         try {
-            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            val bmp = rule.runOnUiThread {
+                val view = rule.activity.window.decorView
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(android.graphics.Canvas(it)) }
+            }
             val dir = File("build/shots").apply { mkdirs() }
             File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } catch (e: Throwable) {
