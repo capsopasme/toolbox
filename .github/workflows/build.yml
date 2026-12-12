@@ -136,7 +136,7 @@ jobs:
         if: always()
         with:
           name: shots
-          path: app/build/shots/*.png
+          path: app/build/shots/*
           if-no-files-found: warn
 
       - name: Publish GitHub release

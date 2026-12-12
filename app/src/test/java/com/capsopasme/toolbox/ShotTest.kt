@@ -52,6 +52,12 @@ class ShotTest {
     @get:Rule
     val rule = createComposeRule()
 
+    companion object {
+        init {
+            System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
+        }
+    }
+
     private fun host(tool: Tool?, content: @Composable () -> Unit) {
         rule.setContent {
             val p = remember { Prefs(RuntimeEnvironment.getApplication()) }
@@ -75,7 +81,7 @@ class ShotTest {
             val dir = File("build/shots").apply { mkdirs() }
             File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } catch (e: Throwable) {
-            println("shot $name failed: $e")
+            File("build/shots").apply { mkdirs() }.resolve("$name.txt").writeText(e.stackTraceToString())
         }
     }
 
