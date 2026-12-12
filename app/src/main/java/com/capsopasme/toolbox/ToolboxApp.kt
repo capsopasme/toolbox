@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -58,10 +59,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.data.Prefs
 import com.capsopasme.toolbox.tools.CompassTool
@@ -491,7 +494,9 @@ private fun ToolTile(
                 Spacer(Modifier.height(22.dp))
                 AppText(tool.title, style = T.tileTitle, maxLines = 1)
                 Spacer(Modifier.height(2.dp))
-                AppText(tool.subtitle, style = T.caption, color = pal.textSecondary, maxLines = 1)
+                // 中西文字体行高不同：给副标题一个下限，并排两张卡片才一样高
+                val subtitleMin = with(LocalDensity.current) { 18.sp.toDp() }
+                AppText(tool.subtitle, Modifier.heightIn(min = subtitleMin), T.caption, pal.textSecondary, maxLines = 1)
             }
         }
     }

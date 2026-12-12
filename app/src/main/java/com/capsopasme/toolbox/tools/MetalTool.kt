@@ -183,7 +183,7 @@ fun MetalTool(onBack: () -> Unit) {
                 AppText("精度较低：画 ∞ 字校准后归零", Modifier.padding(start = 6.dp), T.caption, pal.danger)
             }
         }
-        AppText("灵敏度", Modifier.padding(start = 4.dp, bottom = 8.dp), T.section, pal.textSecondary)
+        AppText("灵敏度", Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), T.section, pal.textSecondary)
         Segmented(listOf("低", "中", "高"), level, { level = it; haptics.tick() })
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             AppText("提示音", Modifier.weight(1f).padding(start = 4.dp), T.body)
