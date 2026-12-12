@@ -9,6 +9,7 @@ import com.google.zxing.FormatException
 import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
+import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
@@ -33,7 +34,8 @@ object QrEncoder {
         }
         val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java)
         hints[EncodeHintType.ERROR_CORRECTION] = ec
-        hints[EncodeHintType.CHARACTER_SET] = "UTF-8"
+        // 只有含非 ASCII 字符时才声明编码：纯英文网址 / Wi‑Fi 不带多余的 ECI 段，老扫码器也认得
+        if (text.any { it.code > 127 }) hints[EncodeHintType.CHARACTER_SET] = "UTF-8"
         hints[EncodeHintType.MARGIN] = 0
         val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
         val n = m.width
@@ -107,6 +109,28 @@ object QrDecoder {
     class Live {
         private val reader = newReader(false)
         private var frame = 0
+        private var turned = ByteArray(0)
+
+        /**
+         * 解一帧相机画面（只用亮度平面里 [left]/[top] 起的裁剪区）。
+         * [sideways] 表示画面相对用户看到的方向转了 90°：条形码只按行扫描，
+         * 竖持手机时要转正了才读得到，所以隔几帧转一次再试。
+         */
+        fun decodeFrame(
+            luma: ByteArray, rowStride: Int, dataHeight: Int,
+            left: Int, top: Int, width: Int, height: Int, sideways: Boolean,
+        ): String? {
+            decode(PlanarYUVLuminanceSource(luma, rowStride, dataHeight, left, top, width, height, false))?.let { return it }
+            if (!sideways || frame % 3 != 1) return null
+            if (turned.size < width * height) turned = ByteArray(width * height)
+            for (y in 0 until height) {
+                val row = (top + y) * rowStride + left
+                val column = height - 1 - y
+                for (x in 0 until width) turned[x * height + column] = luma[row + x]
+            }
+            val upright = PlanarYUVLuminanceSource(turned, height, width, 0, 0, height, width, false)
+            return decodeOne(reader, BinaryBitmap(HybridBinarizer(upright)))
+        }
 
         fun decode(source: LuminanceSource): String? {
             frame++
@@ -119,8 +143,31 @@ object QrDecoder {
         }
     }
 
-    /** 静态图片解码（相册选图）：多种二值化 + 反色，尽量识别。 */
+    /** 透明像素按白底合成：很多二维码 PNG 是“黑码 + 透明背景”，直接当 RGB 读会一片全黑。 */
+    private fun flattenOnWhite(pixels: IntArray): IntArray {
+        if (pixels.all { it ushr 24 == 0xFF }) return pixels
+        return IntArray(pixels.size) { i ->
+            val c = pixels[i]
+            val a = c ushr 24
+            val white = 255 * (255 - a)
+            val r = ((c ushr 16 and 0xFF) * a + white) / 255
+            val g = ((c ushr 8 and 0xFF) * a + white) / 255
+            val b = ((c and 0xFF) * a + white) / 255
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+
+    /** 静态图片解码（相册选图）：多种二值化 + 反色 + 转 90°，尽量识别。 */
     fun decodeImage(pixels: IntArray, width: Int, height: Int): String? {
+        val flat = flattenOnWhite(pixels)
+        decodeUpright(flat, width, height)?.let { return it }
+        // 横着拍的条形码：整张转 90° 再试一次
+        val turned = IntArray(flat.size)
+        for (y in 0 until height) for (x in 0 until width) turned[x * height + (height - 1 - y)] = flat[y * width + x]
+        return decodeUpright(turned, height, width)
+    }
+
+    private fun decodeUpright(pixels: IntArray, width: Int, height: Int): String? {
         val reader = newReader(true)
         val src: LuminanceSource = RGBLuminanceSource(width, height, pixels)
         decodeOne(reader, BinaryBitmap(HybridBinarizer(src)))?.let { return it }
@@ -149,7 +196,8 @@ object Links {
             else -> return null
         }
         val rest = url.substring(url.indexOf("://") + 3)
-        val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+        // 浏览器把 http(s) 网址里的反斜杠当斜杠：`https://a.com\@b.com` 实际打开的是 a.com
+        val authority = rest.substringBefore('/').substringBefore('\\').substringBefore('?').substringBefore('#')
         if (authority.isEmpty()) return null
         val hasUserInfo = authority.contains('@')
         val hostPort = authority.substringAfterLast('@')

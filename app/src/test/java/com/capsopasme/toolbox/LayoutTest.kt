@@ -2,6 +2,7 @@ package com.capsopasme.toolbox
 
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.audio.RainPlayer
 import com.capsopasme.toolbox.core.HashAlgo
 import com.capsopasme.toolbox.core.Links
 import com.capsopasme.toolbox.core.Units
@@ -40,12 +42,18 @@ import com.capsopasme.toolbox.tools.CryptoTool
 import com.capsopasme.toolbox.tools.DiceTool
 import com.capsopasme.toolbox.tools.HashTool
 import com.capsopasme.toolbox.tools.LevelTool
+import com.capsopasme.toolbox.tools.LightTool
+import com.capsopasme.toolbox.tools.MetalTool
+import com.capsopasme.toolbox.tools.PasswordTool
 import com.capsopasme.toolbox.tools.PermissionPanel
 import com.capsopasme.toolbox.tools.ProtractorTool
 import com.capsopasme.toolbox.tools.QrGenTool
+import com.capsopasme.toolbox.tools.RainTool
 import com.capsopasme.toolbox.tools.RandomTool
 import com.capsopasme.toolbox.tools.ResultSheet
 import com.capsopasme.toolbox.tools.RulerTool
+import com.capsopasme.toolbox.tools.SpeakerTool
+import com.capsopasme.toolbox.tools.TimeTool
 import com.capsopasme.toolbox.tools.UnitTool
 import com.capsopasme.toolbox.tools.ZhTool
 import com.capsopasme.toolbox.ui.AppText
@@ -60,6 +68,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowSensor
 
 /**
@@ -407,4 +416,132 @@ class LayoutTest {
         }
         finish()
     }
+
+    // ───────── 新增：金属 / 光照 ─────────
+
+    private fun sense(type: Int, times: Int, vararg values: Float) {
+        rule.runOnIdle {
+            val sm = RuntimeEnvironment.getApplication().getSystemService(SensorManager::class.java)
+            val event = SensorEventBuilder.newBuilder().setSensor(sm.getDefaultSensor(type)).setValues(values).build()
+            repeat(times) { shadowOf(sm).sendSensorEventToListeners(event) }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun metalNoSensor() {
+        host { MetalTool {} }
+        audit("金属探测（无传感器）")
+        finish()
+    }
+
+    @Test
+    fun metalDetects() {
+        addSensors(Sensor.TYPE_MAGNETIC_FIELD)
+        host { MetalTool {} }
+        audit("金属探测·取基线")
+        sense(Sensor.TYPE_MAGNETIC_FIELD, 20, 0f, 0f, 48f)
+        waitForText("移动手机开始探测")
+        audit("金属探测·待机")
+        sense(Sensor.TYPE_MAGNETIC_FIELD, 30, 300f, 200f, 900f)
+        waitForText("发现磁性金属")
+        audit("金属探测·探到")
+        rule.onNodeWithText("归零", substring = true).performClick()
+        waitForText("取基线中")
+        finish()
+    }
+
+    @Test
+    fun lightReads() {
+        addSensors(Sensor.TYPE_LIGHT)
+        host { LightTool {} }
+        audit("光照·无读数")
+        sense(Sensor.TYPE_LIGHT, 1, 320f)
+        waitForText("适合阅读书写")
+        audit("光照·读数")
+        sense(Sensor.TYPE_LIGHT, 1, 120000f)
+        waitForText("阳光直射")
+        audit("光照·强光")
+        finish()
+    }
+
+    @Test
+    fun lightNoSensor() {
+        host { LightTool {} }
+        audit("光照（无传感器）")
+        finish()
+    }
+
+    // ───────── 新增：声音 ─────────
+
+    @Test
+    fun rain() {
+        host { RainTool {} }
+        audit("雨声·停止")
+        try {
+            rule.runOnIdle {
+                RainPlayer.status = RainPlayer.Status.Playing
+                RainPlayer.endAt = SystemClock.elapsedRealtime() + 90 * 60_000L
+            }
+            waitForText("后停止")
+            audit("雨声·定时播放中")
+            rule.runOnIdle { RainPlayer.status = RainPlayer.Status.Paused }
+            waitForText("已暂停")
+            audit("雨声·暂停")
+        } finally {
+            RainPlayer.status = RainPlayer.Status.Stopped
+            RainPlayer.endAt = 0L
+        }
+        finish()
+    }
+
+    @Test
+    fun speaker() {
+        host { SpeakerTool {} }
+        audit("扬声器清理·排水")
+        rule.onAllNodes(hasText("除尘"))[0].performClick()
+        rule.waitForIdle()
+        audit("扬声器清理·除尘")
+        finish()
+    }
+
+    // ───────── 新增：密码 / 时间戳 ─────────
+
+    @Test
+    fun password() {
+        host { PasswordTool {} }
+        audit("密码生成")
+        finish()
+    }
+
+    @Test
+    fun passwordLongest() {
+        host({ it.putInt("pwd_length", 64) }) { PasswordTool {} }
+        audit("密码生成·64 位")
+        finish()
+    }
+
+    @Test
+    fun time() {
+        host { TimeTool {} }
+        audit("时间戳·空")
+        typeInto(0, "1700000000")
+        waitForText("ISO 8601")
+        audit("时间戳·转时间")
+        typeInto(1, "2026-01-02 15:04:05")
+        waitForText("毫秒")
+        audit("时间戳·两个结果")
+        finish()
+    }
+
+    @Test
+    fun timeErrors() {
+        host { TimeTool {} }
+        typeInto(0, "abc")
+        typeInto(1, "2026-02-30")
+        waitForText("认不出这个时间")
+        audit("时间戳·错误")
+        finish()
+    }
 }
+

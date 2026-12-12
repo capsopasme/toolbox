@@ -34,7 +34,10 @@ object TextCrypto {
         enum class Kind { Format, Unsupported, Auth }
     }
 
-    fun looksEncrypted(s: String): Boolean = s.trimStart().startsWith(PREFIX)
+    /** 聊天软件转发时常混进换行和看不见的零宽字符，比对前一律去掉。 */
+    private fun isNoise(c: Char): Boolean = c.isWhitespace() || c.category == CharCategory.FORMAT
+
+    fun looksEncrypted(s: String): Boolean = s.dropWhile(::isNoise).startsWith(PREFIX)
 
     /** 自实现的 PBKDF2（输出长度 = HMAC-SHA256 的 32 字节，只有一个分组），底层 HMAC 走系统原生实现，比纯 Java 的 PBKDF2 快得多。 */
     fun pbkdf2(password: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
@@ -95,7 +98,7 @@ object TextCrypto {
     }
 
     fun decrypt(token: String, password: CharArray): String {
-        val t = token.filter { !it.isWhitespace() }
+        val t = token.filterNot(::isNoise)
         if (!t.startsWith(PREFIX)) throw CryptoException(CryptoException.Kind.Format, "不是本工具生成的密文")
         val raw = try {
             Base64.getUrlDecoder().decode(t.substring(PREFIX.length))

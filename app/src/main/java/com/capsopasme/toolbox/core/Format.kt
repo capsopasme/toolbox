@@ -26,10 +26,31 @@ object Fmt {
     /** 固定小数位，不使用本地化分隔符。 */
     fun fixed(v: Double, digits: Int): String = String.format(Locale.US, "%.${digits}f", v)
 
-    /** 把用户输入解析成 Double；接受逗号小数点与首尾空白。 */
-    fun parse(text: String): Double? {
-        val t = text.trim().replace(',', '.')
-        if (t.isEmpty() || t == "-" || t == "." || t == "-.") return null
-        return t.toDoubleOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() }
+    private val NUMBER = Regex("""[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d{1,4})?""")
+    private val GROUPED = Regex("""[+-]?\d{1,3}(,\d{3})+""")
+
+    /**
+     * 把用户输入整理成标准数字字面量；不是数字时返回 null。
+     * 逗号：`1,000`、`12,345.6` 是千分位；`3,5` 是小数点；`1.234,5` 按欧式写法处理。
+     */
+    fun normalize(text: String): String? {
+        var t = text.trim().replace('，', ',').replace('。', '.').replace('−', '-')
+        if (',' in t) {
+            val dot = t.lastIndexOf('.')
+            val comma = t.lastIndexOf(',')
+            t = when {
+                dot > comma -> {
+                    if (!GROUPED.matches(t.substring(0, dot))) return null
+                    t.replace(",", "")
+                }
+                dot >= 0 -> t.replace(".", "").replace(',', '.')
+                GROUPED.matches(t) -> t.replace(",", "")
+                else -> t.replace(',', '.')
+            }
+        }
+        return t.takeIf { NUMBER.matches(it) }
     }
+
+    /** 把用户输入解析成有限的 Double。 */
+    fun parse(text: String): Double? = normalize(text)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 }

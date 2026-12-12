@@ -108,6 +108,8 @@ fun HashTool(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableLongStateOf(0L) }
+    // results 是针对哪份输入算出来的
+    val computedFor = remember { arrayOfNulls<Any>(1) }
 
     val algos = HashAlgo.entries.filter { mask and (1 shl it.ordinal) != 0 }
 
@@ -120,11 +122,18 @@ fun HashTool(onBack: () -> Unit) {
 
     // 任何输入变化都会取消上一次计算并重新开始（LaunchedEffect 的协程取消）。
     LaunchedEffect(mode, file, text, mask) {
+        val list = HashAlgo.entries.filter { mask and (1 shl it.ordinal) != 0 }
+        val f = file
+        val input: Any = if (mode == 0) listOf(0, f) else listOf(1, text)
+        // 只是少勾了算法：已有的结果够用，不必把大文件再读一遍
+        if (computedFor[0] == input && results.keys.containsAll(list)) {
+            busy = false
+            return@LaunchedEffect
+        }
+        computedFor[0] = null
         results = emptyMap()
         error = null
         done = 0L
-        val list = HashAlgo.entries.filter { mask and (1 shl it.ordinal) != 0 }
-        val f = file
         if (list.isEmpty() || (mode == 0 && f == null) || (mode == 1 && text.isEmpty())) {
             busy = false
             return@LaunchedEffect
@@ -150,7 +159,7 @@ fun HashTool(onBack: () -> Unit) {
             }
         }
         busy = false
-        r.onSuccess { results = it; haptics.confirm() }
+        r.onSuccess { results = it; computedFor[0] = input; haptics.confirm() }
             .onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 error = when (it) {
@@ -254,9 +263,9 @@ fun HashTool(onBack: () -> Unit) {
                                 AppText(shown, style = T.mono)
                             }
                             IconBtn(Ic.Copy, {
-                                copyToClipboard(ctx, shown)
+                                val ok = copyToClipboard(ctx, shown)
                                 haptics.click()
-                                toast("已复制 ${a.label}")
+                                toast(if (ok) "已复制 ${a.label}" else "复制失败")
                             }, tint = pal.textSecondary, size = 40.dp, iconSize = 20.dp)
                         }
                         if (i < algos.size - 1) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(pal.hairline))
@@ -281,7 +290,7 @@ fun HashTool(onBack: () -> Unit) {
                         }, tint = pal.textSecondary, size = 32.dp, iconSize = 20.dp)
                     },
                 )
-                val m = Hashing.compare(expected, results)
+                val m = Hashing.compare(expected, results.filterKeys { it in algos })
                 Spacer(Modifier.height(10.dp))
                 when (m) {
                     is Hashing.Match.Equal -> Row(verticalAlignment = Alignment.CenterVertically) {

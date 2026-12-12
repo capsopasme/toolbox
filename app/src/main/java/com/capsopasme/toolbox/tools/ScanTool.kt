@@ -84,8 +84,9 @@ import com.capsopasme.toolbox.ui.LocalToast
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.Toggle
 import com.capsopasme.toolbox.ui.rememberHaptics
-import com.google.zxing.PlanarYUVLuminanceSource
+import com.capsopasme.toolbox.ui.rememberResumed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutorService
@@ -114,8 +115,9 @@ private class QrAnalyzer(private val onFound: (String) -> Unit) : ImageAnalysis.
             bb.get(buf, 0, n)
             val cw = (w * 0.8f).toInt()
             val ch = (h * 0.8f).toInt()
-            val src = PlanarYUVLuminanceSource(buf, rowStride, h, (w - cw) / 2, (h - ch) / 2, cw, ch, false)
-            live.decode(src)?.let { if (it.isNotEmpty()) onFound(it) }
+            val sideways = image.imageInfo.rotationDegrees % 180 != 0
+            live.decodeFrame(buf, rowStride, h, (w - cw) / 2, (h - ch) / 2, cw, ch, sideways)
+                ?.let { if (it.isNotEmpty()) onFound(it) }
         } catch (_: Throwable) {
             // 单帧失败不影响后续帧
         } finally {
@@ -156,7 +158,7 @@ fun ScanTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
-    KeepScreenOn()
+    val resumed = rememberResumed()
 
     val hasCamera = remember { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -177,9 +179,25 @@ fun ScanTool(onBack: () -> Unit) {
     var opened by remember { mutableStateOf(false) }
     var autoOpen by remember { mutableStateOf(prefs.scanAutoOpen) }
     var torch by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var idle by remember { mutableStateOf(false) }
+    // 离开页面后，已经排进主线程队列的识别结果要丢掉，不能再弹浏览器
+    val alive = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) {
+        alive[0] = true
+        onDispose { alive[0] = false }
+    }
+    // 切到后台相机会关、手电随之熄灭，按钮状态一并复位
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { torch = false } }
+    // 只在还在找码时常亮；两分钟扫不到就交还给系统的熄屏时间
+    LaunchedEffect(result, resumed) {
+        idle = false
+        delay(120_000)
+        idle = true
+    }
 
     val onFound by rememberUpdatedState { text: String ->
-        if (result == null) {
+        if (alive[0] && result == null) {
             result = text
             shown = text
             opened = false
@@ -193,7 +211,8 @@ fun ScanTool(onBack: () -> Unit) {
     }
 
     val camActive = granted && hasCamera
-    val scanning = result == null
+    val scanning = result == null && !picking
+    KeepScreenOn(camActive && result == null && !idle)
     val main = remember { Handler(Looper.getMainLooper()) }
     val executor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
     val analyzer = remember { QrAnalyzer { t -> main.post { onFound(t) } } }
@@ -206,6 +225,8 @@ fun ScanTool(onBack: () -> Unit) {
                 .build()
         }
     }
+    // 声明在前 → 释放在后：等分析器摘掉、相机解绑后再关线程池
+    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
     DisposableEffect(camActive) {
         if (camActive) camController.bindToLifecycle(owner)
         onDispose {
@@ -217,7 +238,6 @@ fun ScanTool(onBack: () -> Unit) {
         if (camActive && scanning) camController.setImageAnalysisAnalyzer(executor, analyzer) else camController.clearImageAnalysisAnalyzer()
         onDispose { }
     }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
     DisposableEffect(camActive, torch) {
         if (camActive) try { camController.enableTorch(torch) } catch (_: Throwable) { }
         onDispose { }
@@ -228,7 +248,10 @@ fun ScanTool(onBack: () -> Unit) {
             scope.launch {
                 val text = withContext(Dispatchers.Default) { decodeUri(ctx, uri) }
                 if (text != null) onFound(text) else { haptics.reject(); toast("未识别到二维码") }
+                picking = false
             }
+        } else {
+            picking = false
         }
     }
 
@@ -274,7 +297,7 @@ fun ScanTool(onBack: () -> Unit) {
                 IconBtn(Ic.Torch, { torch = !torch; haptics.click() }, tint = if (torch) pal.accent else btnTint, background = btnBg)
                 Spacer(Modifier.width(8.dp))
             }
-            IconBtn(Ic.Image, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = btnTint, background = btnBg)
+            IconBtn(Ic.Image, { picking = true; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = btnTint, background = btnBg)
         }
 
         // 底部：自动跳转开关
@@ -295,7 +318,7 @@ fun ScanTool(onBack: () -> Unit) {
             ResultSheet(
                 text = shown,
                 opened = opened,
-                onCopy = { copyToClipboard(ctx, shown); haptics.click(); toast("已复制") },
+                onCopy = { haptics.click(); toast(if (copyToClipboard(ctx, shown)) "已复制" else "内容过长，复制失败") },
                 onOpen = { url ->
                     if (openInBrowser(ctx, url)) opened = true else toast("没有可用的浏览器")
                 },

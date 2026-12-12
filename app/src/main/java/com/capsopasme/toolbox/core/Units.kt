@@ -1,5 +1,7 @@
 package com.capsopasme.toolbox.core
 
+import kotlin.math.abs
+
 /**
  * 单位定义：基准值 = 数值 × factor + offset。
  * 线性单位 offset = 0；温度类用 offset 表示零点差。
@@ -23,8 +25,14 @@ class UnitCategory(
 }
 
 object Units {
-    fun convert(v: Double, from: UnitDef, to: UnitDef): Double =
-        ((v * from.factor + from.offset) - to.offset) / to.factor
+    fun convert(v: Double, from: UnitDef, to: UnitDef): Double {
+        val scaled = v * from.factor
+        var shifted = scaled + from.offset - to.offset
+        // 温度换算里两个几乎相等的数相减，会残留 5.7e-14 这类舍入误差（应为 0）。
+        val magnitude = maxOf(abs(scaled), abs(from.offset), abs(to.offset))
+        if (abs(shifted) <= magnitude * 4e-15) shifted = 0.0
+        return shifted / to.factor
+    }
 
     private fun u(id: String, name: String, symbol: String, factor: Double, offset: Double = 0.0) =
         UnitDef(id, name, symbol, factor, offset)

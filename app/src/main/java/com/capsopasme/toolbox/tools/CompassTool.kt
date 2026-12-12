@@ -51,6 +51,7 @@ import com.capsopasme.toolbox.ui.ToolScaffold
 import com.capsopasme.toolbox.ui.rememberHaptics
 import com.capsopasme.toolbox.ui.rememberSmooth
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -84,13 +85,22 @@ fun CompassTool(onBack: () -> Unit) {
         } else {
             cont[0] += Motion.wrapDiff(h, cont[0])
         }
-        heading = cont[0]
+        // 小于 0.3° 的抖动不刷新：放着不动时不再逐帧重绘
+        if (abs(cont[0] - heading) >= 0.3f) heading = cont[0]
     }
 
     val dial = rememberSmooth(tauMs = 80f, eps = 0.02f) { heading }
     val shown by remember { derivedStateOf { Motion.normalize360(heading).roundToInt() % 360 } }
+    // 正方位给一下刻度感；离开 3° 以上才重新武装，在边界上抖动不会连震
+    val armed = remember { booleanArrayOf(true) }
     LaunchedEffect(shown) {
-        if (got && shown % 90 == 0) haptics.detent()
+        val off = min(shown % 90, 90 - shown % 90)
+        if (got && off == 0 && armed[0]) {
+            armed[0] = false
+            haptics.detent()
+        } else if (off >= 3) {
+            armed[0] = true
+        }
     }
 
     val labelStyle = remember(pal) { TextStyle(color = pal.textSecondary, fontSize = 11.sp, fontFeatureSettings = "tnum") }

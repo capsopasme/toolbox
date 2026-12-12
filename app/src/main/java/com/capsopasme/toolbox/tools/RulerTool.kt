@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.core.Fmt
@@ -96,8 +100,17 @@ fun RulerTool(onBack: () -> Unit) {
         mutableStateOf(emptyList<Float>())
     }
 
+    // 刚记完一段：标线停在“下一段的预设位置”上，动过标线之前不能再算进合计
+    var fresh by rememberSaveable { mutableStateOf(false) }
+
     ImmersiveEffect()
-    BackHandler(enabled = calibrating) { calibrating = false }
+    // 校准值只在关掉面板时写一次，拖滑块的过程中不落盘
+    fun closeCalibration() {
+        prefs.rulerScale = calib
+        calibrating = false
+    }
+    BackHandler(enabled = calibrating) { closeCalibration() }
+    DisposableEffect(Unit) { onDispose { prefs.rulerScale = calib } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(pal.bg)) {
         val wPx = constraints.maxWidth.toFloat()
@@ -107,6 +120,11 @@ fun RulerTool(onBack: () -> Unit) {
         val dpi = if (vertical) dm.ydpi else dm.xdpi
         val pxPerMm = dpi / 25.4f * calib
         val maxMm = lenPx / pxPerMm
+        // 横竖屏切换 / 重新校准后，把标线收回屏幕内
+        LaunchedEffect(maxMm) {
+            mA = min(mA, maxMm)
+            mB = min(mB, maxMm)
+        }
 
         fun bank() {
             val seg = abs(mB - mA)
@@ -115,6 +133,7 @@ fun RulerTool(onBack: () -> Unit) {
             // 下一段从起始边重新开始（把手机沿物体平移后继续量），终点标线保持同样的跨度，方便等距接力
             mA = 0f
             mB = min(seg, maxMm)
+            fresh = true
             haptics.confirm()
         }
 
@@ -134,6 +153,7 @@ fun RulerTool(onBack: () -> Unit) {
                         val grab = (if (pickA) pa else pb) - d0
                         var lastStep = ((if (pickA) mA else mB) / 5f).toInt()
                         drag(down.id) { ch ->
+                            fresh = false
                             val p = along(ch.position) + grab
                             val mm = ((if (flip) len - p else p) / pxPerMm).coerceIn(0f, len / pxPerMm)
                             if (pickA) mA = mm else mB = mm
@@ -149,7 +169,7 @@ fun RulerTool(onBack: () -> Unit) {
         ) {
             RulerTicks(vertical, flip, pxPerMm, Modifier.fillMaxSize())
             RulerMarkers(vertical, flip, pxPerMm, { mA }, { mB }, pal.accent, Modifier.fillMaxSize())
-            RulerReadout(vertical, flip, pxPerMm, lenPx, { mA }, { mB }, segs)
+            RulerReadout(vertical, flip, pxPerMm, lenPx, { mA }, { mB }, segs, fresh)
         }
 
         // 底部悬浮操作条
@@ -159,8 +179,8 @@ fun RulerTool(onBack: () -> Unit) {
                 IconBtn(Ic.Flip, { flip = !flip; prefs.rulerFlip = flip; haptics.click() }, tint = pal.bg)
                 IconBtn(Ic.Tune, { calibrating = true; haptics.click() }, tint = pal.bg)
                 if (segs.isNotEmpty()) {
-                    IconBtn(Ic.Undo, { segs = segs.dropLast(1); haptics.click() }, tint = pal.bg)
-                    IconBtn(Ic.Trash, { segs = emptyList(); haptics.click() }, tint = pal.bg)
+                    IconBtn(Ic.Undo, { segs = segs.dropLast(1); fresh = false; haptics.click() }, tint = pal.bg)
+                    IconBtn(Ic.Trash, { segs = emptyList(); fresh = false; haptics.click() }, tint = pal.bg)
                 }
                 Spacer(Modifier.width(4.dp))
                 Pill(if (segs.isEmpty()) "接力" else "接力 · ${segs.size}", { bank() }, icon = Ic.Plus, selected = true)
@@ -182,9 +202,9 @@ fun RulerTool(onBack: () -> Unit) {
                 vertical = vertical,
                 pxPerMm = pxPerMm,
                 calib = calib,
-                onCalib = { calib = it; prefs.rulerScale = it },
-                onReset = { calib = 1f; prefs.rulerScale = 1f; haptics.click() },
-                onDone = { calibrating = false },
+                onCalib = { calib = it },
+                onReset = { calib = 1f; haptics.click() },
+                onDone = { closeCalibration() },
             )
         }
     }
@@ -402,20 +422,28 @@ private fun RulerReadout(
     getA: () -> Float,
     getB: () -> Float,
     segs: List<Float>,
+    fresh: Boolean,
 ) {
     val pal = LocalPalette.current
-    val seg = abs(getB() - getA())
+    val seg = if (fresh && segs.isNotEmpty()) 0f else abs(getB() - getA())
     val acc = segs.sum()
     val total = acc + seg
+    var card by remember { mutableStateOf(IntSize.Zero) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .offset {
                     val a = if (flip) lenPx - getA() * pxPerMm else getA() * pxPerMm
                     val b = if (flip) lenPx - getB() * pxPerMm else getB() * pxPerMm
-                    val shift = ((a + b) / 2f - lenPx / 2f).roundToInt()
+                    // 读数卡跟着两条标线的中点走，但不能跑出屏幕，也不能压住底部操作条
+                    val half = (if (vertical) card.height else card.width) / 2f
+                    val first = half + 8.dp.toPx()
+                    val last = lenPx - half - (if (vertical) 100.dp.toPx() else 8.dp.toPx())
+                    val centre = if (first <= last) ((a + b) / 2f).coerceIn(first, last) else lenPx / 2f
+                    val shift = (centre - lenPx / 2f).roundToInt()
                     if (vertical) IntOffset(0, shift) else IntOffset(shift, 0)
                 }
+                .onSizeChanged { card = it }
                 .panel(24.dp)
                 .padding(horizontal = 22.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -435,7 +463,8 @@ private fun RulerReadout(
             )
             if (segs.isNotEmpty()) {
                 AppText(
-                    "已记 " + Fmt.fixed(acc.toDouble(), 1) + " + 当前 " + Fmt.fixed(seg.toDouble(), 1),
+                    if (fresh) "移到下一处，拖动标线继续量"
+                    else "已记 " + Fmt.fixed(acc.toDouble(), 1) + " + 当前 " + Fmt.fixed(seg.toDouble(), 1),
                     style = T.caption,
                     color = pal.textTertiary,
                 )

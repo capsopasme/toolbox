@@ -89,4 +89,18 @@ class HashingTest {
         assertEquals(Hashing.Match.Unknown, Hashing.compare("not a hash", r))
         assertEquals(Hashing.Match.None, Hashing.compare("   ", r))
     }
+
+    @Test
+    fun otherHexRunsInTheLineDoNotWin() {
+        val r = digest("abc".toByteArray())
+        val sha = r[HashAlgo.SHA256]!!
+        val bsd = "SHA256 (ubuntu-20241212.iso) = $sha"
+        assertEquals(sha, Hashing.extractHash(bsd))
+        assertEquals(Hashing.Match.Equal(HashAlgo.SHA256), Hashing.compare(bsd, r))
+        // CRC32 和日期一样长：哪一段对得上就算哪一段
+        assertEquals(Hashing.Match.Equal(HashAlgo.CRC32), Hashing.compare("backup_20241212.zip 352441C2", r))
+        // 长的那段对不上时不能因为别处碰上一个短的就算通过
+        val bad = "${"0".repeat(64)}  MD5=${r[HashAlgo.MD5]}"
+        assertEquals(Hashing.Match.Different(HashAlgo.SHA256), Hashing.compare(bad, r))
+    }
 }

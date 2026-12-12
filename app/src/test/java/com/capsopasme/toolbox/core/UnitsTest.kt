@@ -80,4 +80,28 @@ class UnitsTest {
     fun identityConversion() {
         for (cat in Units.categories) for (u in cat.units) assertClose(42.0, Units.convert(42.0, u, u))
     }
+
+    @Test
+    fun temperatureHasNoCancellationResidue() {
+        assertEquals("0", Fmt.number(conv("temp", 491.67, "r", "c")))
+        assertEquals("0", Fmt.number(conv("temp", 459.67, "r", "f")))
+        assertEquals("0", Fmt.number(conv("temp", 273.15, "k", "c")))
+        // 真正很小的结果不能被抹掉
+        assertEquals("1e-07", Fmt.number(conv("temp", 1e-7, "c", "c")))
+        assertEquals("1e-09", Fmt.number(conv("length", 1.0, "nm", "m")))
+    }
+
+    @Test
+    fun parsingNumbers() {
+        assertEquals(1000.0, Fmt.parse("1,000")!!, 0.0)
+        assertEquals(1234567.5, Fmt.parse("1,234,567.5")!!, 0.0)
+        assertEquals(3.5, Fmt.parse("3,5")!!, 0.0)
+        assertEquals(1234.5, Fmt.parse("1.234,5")!!, 0.0)
+        assertEquals(-0.5, Fmt.parse(" -.5 ")!!, 0.0)
+        assertEquals(1500.0, Fmt.parse("1.5e3")!!, 0.0)
+        assertEquals(2.5, Fmt.parse("2。5")!!, 0.0)
+        for (bad in listOf("", "-", ".", "5d", "5f", "NaN", "Infinity", "0x10", "1e999", "1,23.4", "1,2,3", "abc")) {
+            assertEquals(bad, null, Fmt.parse(bad))
+        }
+    }
 }

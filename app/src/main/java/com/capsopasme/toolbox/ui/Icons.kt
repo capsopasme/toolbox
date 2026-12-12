@@ -22,6 +22,7 @@ enum class Ic {
     Ruler, Protractor, Level, Compass, Qr, Scan, Convert, Lock, FileCheck, Dice, Shuffle, Units,
     Back, Copy, Share, Swap, Eye, EyeOff, Torch, Image, Check, Close, Reset, Tune, Plus, Minus,
     Link, File, Paste, Save, Wifi, Trash, Warning, Flip, Undo,
+    Magnet, Sun, Rain, Speaker, Key, Clock, Play, Pause, Stop,
 }
 
 private const val SW = 1.8f
@@ -265,5 +266,63 @@ private fun DrawScope.drawIc(kind: Ic, c: Color) {
             line(c) { moveTo(12f, 9.5f); lineTo(12f, 14f) }
             dot(c, 12f, 17f, 1.1f)
         }
+        Ic.Magnet -> {
+            // 马蹄磁铁：内外两道 U 形 + 两端的极头
+            line(c) {
+                moveTo(5f, 4f); lineTo(5f, 13f)
+                arcTo(Rect(Offset(12f, 13f), 7f), 180f, -180f, false)
+                lineTo(19f, 4f); lineTo(15f, 4f); lineTo(15f, 13f)
+                arcTo(Rect(Offset(12f, 13f), 3f), 0f, 180f, false)
+                lineTo(9f, 4f); close()
+            }
+            line(c) { moveTo(5f, 8f); lineTo(9f, 8f); moveTo(15f, 8f); lineTo(19f, 8f) }
+        }
+        Ic.Sun -> {
+            line(c) { circle(12f, 12f, 4.2f) }
+            line(c) {
+                for (k in 0 until 8) {
+                    val a = k * Math.PI / 4
+                    val cs = kotlin.math.cos(a).toFloat()
+                    val sn = kotlin.math.sin(a).toFloat()
+                    moveTo(12f + cs * 7.2f, 12f + sn * 7.2f)
+                    lineTo(12f + cs * 9.6f, 12f + sn * 9.6f)
+                }
+            }
+        }
+        Ic.Rain -> {
+            line(c) {
+                moveTo(7f, 15f)
+                cubicTo(4.5f, 15f, 3f, 13.2f, 3f, 11.2f)
+                cubicTo(3f, 9f, 4.8f, 7.5f, 6.9f, 7.6f)
+                cubicTo(7.7f, 5f, 9.8f, 3.5f, 12.4f, 3.5f)
+                cubicTo(15.6f, 3.5f, 18f, 5.9f, 18.1f, 9f)
+                cubicTo(19.9f, 9.2f, 21f, 10.5f, 21f, 12.1f)
+                cubicTo(21f, 13.8f, 19.7f, 15f, 17.8f, 15f)
+                close()
+            }
+            line(c) {
+                moveTo(8.8f, 17.8f); lineTo(7.8f, 20.6f)
+                moveTo(12.8f, 17.8f); lineTo(11.8f, 20.6f)
+                moveTo(16.8f, 17.8f); lineTo(15.8f, 20.6f)
+            }
+        }
+        Ic.Speaker -> line(c) {
+            moveTo(3.5f, 9f); lineTo(7f, 9f); lineTo(12f, 4.8f); lineTo(12f, 19.2f); lineTo(7f, 15f); lineTo(3.5f, 15f); close()
+            moveTo(15.4f, 9f); quadraticTo(17.2f, 12f, 15.4f, 15f)
+            moveTo(18f, 6.4f); quadraticTo(21.8f, 12f, 18f, 17.6f)
+        }
+        Ic.Key -> line(c) {
+            circle(8f, 16f, 4.2f)
+            moveTo(11f, 13f); lineTo(20f, 4f)
+            moveTo(16.8f, 7.2f); lineTo(19.6f, 10f)
+            moveTo(14f, 10f); lineTo(16.2f, 12.2f)
+        }
+        Ic.Clock -> {
+            line(c) { circle(12f, 12f, 9f) }
+            line(c) { moveTo(12f, 7f); lineTo(12f, 12f); lineTo(15.6f, 14.2f) }
+        }
+        Ic.Play -> drawPath(Path().apply { moveTo(8f, 5f); lineTo(19f, 12f); lineTo(8f, 19f); close() }, c)
+        Ic.Pause -> line(c, 3.2f) { moveTo(9f, 6f); lineTo(9f, 18f); moveTo(15f, 6f); lineTo(15f, 18f) }
+        Ic.Stop -> drawPath(Path().apply { rrect(6.5f, 6.5f, 17.5f, 17.5f, 2.2f) }, c)
     }
 }

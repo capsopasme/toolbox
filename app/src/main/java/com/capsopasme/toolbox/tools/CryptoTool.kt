@@ -44,6 +44,10 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_SHOWN = 4_000
 
+// 长度上限：再长，输入框会卡、复制会超出系统限制。密文比明文长（中文约 4 倍），单独给上限。
+private const val MAX_PLAIN = 60_000
+private const val MAX_TOKEN = 260_000
+
 @Composable
 fun CryptoTool(onBack: () -> Unit) {
     val pal = LocalPalette.current
@@ -60,8 +64,11 @@ fun CryptoTool(onBack: () -> Unit) {
     var output by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // 输入一变就加一：计算途中改了内容，旧结果回来时直接丢弃
+    val generation = remember { intArrayOf(0) }
 
-    fun reset() { output = ""; error = null }
+    fun reset() { generation[0]++; output = ""; error = null }
+    val limit = if (mode == 0) MAX_PLAIN else MAX_TOKEN
 
     fun run() {
         if (busy) return
@@ -70,6 +77,7 @@ fun CryptoTool(onBack: () -> Unit) {
         val m = mode
         busy = true
         error = null
+        val wanted = generation[0]
         scope.launch {
             val r = withContext(Dispatchers.Default) {
                 runCatching {
@@ -82,6 +90,7 @@ fun CryptoTool(onBack: () -> Unit) {
                 }
             }
             busy = false
+            if (wanted != generation[0]) return@launch
             r.onSuccess { output = it; haptics.confirm() }
                 .onFailure {
                     output = ""
@@ -117,7 +126,12 @@ fun CryptoTool(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("粘贴", {
                 val t = readClipboard(ctx)
-                if (t.isNullOrEmpty()) toast("剪贴板里没有文字") else { input = t; reset(); haptics.click() }
+                when {
+                    t.isNullOrEmpty() -> toast("剪贴板里没有文字")
+                    // 整段拒绝而不是截断：截掉一截的密文一定解不开
+                    t.length > limit -> { haptics.reject(); toast("内容过长，最多 ${limit / 10_000} 万字符") }
+                    else -> { input = t; reset(); haptics.click() }
+                }
             }, icon = Ic.Paste)
             Pill("清空", { input = ""; reset(); haptics.click() }, icon = Ic.Trash, enabled = input.isNotEmpty())
             if (mode == 0 && TextCrypto.looksEncrypted(input)) {
@@ -127,7 +141,7 @@ fun CryptoTool(onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         AppField(
             input,
-            { input = it; reset() },
+            { input = it.take(limit); reset() },
             Modifier.fillMaxWidth(),
             placeholder = if (mode == 0) "要加密的文字" else "粘贴以 TBX1. 开头的密文",
             minLines = 4,
@@ -168,9 +182,13 @@ fun CryptoTool(onBack: () -> Unit) {
                     }, Modifier.weight(1f), primary = false, icon = Ic.Swap)
                     FlatButton("复制", {
                         // 标记为敏感内容，部分系统不会在剪贴板预览中显示
-                        copyToClipboard(ctx, output, sensitive = true)
-                        haptics.confirm()
-                        toast("已复制")
+                        if (copyToClipboard(ctx, output, sensitive = true)) {
+                            haptics.confirm()
+                            toast("已复制")
+                        } else {
+                            haptics.reject()
+                            toast("内容过长，复制失败")
+                        }
                     }, Modifier.weight(1f), icon = Ic.Copy)
                 }
             }

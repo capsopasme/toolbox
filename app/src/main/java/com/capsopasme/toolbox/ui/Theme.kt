@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
  * 设计语言「仪器」：暖纸色底 + 墨色文字 + 每个分类一支饱和的主色。
  * 全部扁平，没有阴影和渐变；层次靠色块、发丝线和留白。深色模式是 AMOLED 近纯黑。
  */
-enum class Hue { Coral, Cobalt, Violet, Teal }
+enum class Hue { Coral, Cobalt, Amber, Violet, Teal }
 
 @Immutable
 class Palette(
@@ -62,6 +62,7 @@ private fun hueColors(h: Hue, dark: Boolean): Triple<Color, Color, Color> = if (
     when (h) {
         Hue.Coral -> Triple(Color(0xFFFF7E5F), Color(0xFF1A0A05), Color(0xFF1D110D))
         Hue.Cobalt -> Triple(Color(0xFF8CA2FF), Color(0xFF060A1F), Color(0xFF0F1427))
+        Hue.Amber -> Triple(Color(0xFFFFBE55), Color(0xFF1A1002), Color(0xFF1C1508))
         Hue.Violet -> Triple(Color(0xFFB79BFF), Color(0xFF120722), Color(0xFF171027))
         Hue.Teal -> Triple(Color(0xFF4FDCCF), Color(0xFF02120F), Color(0xFF0A1A19))
     }
@@ -69,6 +70,7 @@ private fun hueColors(h: Hue, dark: Boolean): Triple<Color, Color, Color> = if (
     when (h) {
         Hue.Coral -> Triple(Color(0xFFE2492B), Color(0xFFFFFFFF), Color(0xFFFBE3DB))
         Hue.Cobalt -> Triple(Color(0xFF2F5BFF), Color(0xFFFFFFFF), Color(0xFFE1E7FF))
+        Hue.Amber -> Triple(Color(0xFFA56200), Color(0xFFFFFFFF), Color(0xFFFBEBCB))
         Hue.Violet -> Triple(Color(0xFF7A47F5), Color(0xFFFFFFFF), Color(0xFFEAE2FF))
         Hue.Teal -> Triple(Color(0xFF0B8A82), Color(0xFFFFFFFF), Color(0xFFD5EFEC))
     }

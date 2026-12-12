@@ -55,6 +55,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun LevelTool(onBack: () -> Unit) {
@@ -72,6 +73,7 @@ fun LevelTool(onBack: () -> Unit) {
     var flat by remember { mutableStateOf(true) }
     var rollOff by remember { mutableFloatStateOf(prefs.levelRollOffset) }
     var pitchOff by remember { mutableFloatStateOf(prefs.levelPitchOffset) }
+    var isLevel by remember { mutableStateOf(false) }
 
     val available = SensorEffect(Sensor.TYPE_ACCELEROMETER, periodUs = 33_000) { v ->
         if (!got) {
@@ -84,6 +86,10 @@ fun LevelTool(onBack: () -> Unit) {
             az += (v[2] - az) * k(v[2] - az)
         }
         flat = Motion.isFlat(flat, ax, ay, az)
+        val off = if (flat) hypot(Motion.flatRoll(ax, az) - rollOff, Motion.flatPitch(ay, az) - pitchOff)
+        else abs(Motion.nearestRightAngleError(Motion.horizonAngle(ax, ay)))
+        // 迟滞：进入要小于 0.5°，超过 0.7° 才算离开，边界上不会反复震动
+        isLevel = off < if (isLevel) 0.7f else 0.5f
     }
 
     val tiltX by remember { derivedStateOf { Motion.flatRoll(ax, az) - rollOff } }
@@ -91,7 +97,14 @@ fun LevelTool(onBack: () -> Unit) {
     val total by remember { derivedStateOf { hypot(tiltX, tiltY) } }
     val horizon by remember { derivedStateOf { Motion.horizonAngle(ax, ay) } }
     val uprightErr by remember { derivedStateOf { Motion.nearestRightAngleError(horizon) } }
-    val isLevel by remember { derivedStateOf { if (flat) total < 0.5f else abs(uprightErr) < 0.5f } }
+    // 只在屏幕上的数字真的变了才重组
+    val big by remember { derivedStateOf { Fmt.fixed((if (flat) total else abs(uprightErr)).toDouble(), 1) } }
+    val detail by remember {
+        derivedStateOf {
+            if (flat) "X ${Fmt.fixed(tiltX.toDouble(), 1)}°    Y ${Fmt.fixed(tiltY.toDouble(), 1)}°"
+            else "相对最近的水平/垂直边"
+        }
+    }
 
     // 进入“水平”时给一次确认反馈，离开后再重新武装
     LaunchedEffect(isLevel) { if (isLevel && got) haptics.confirm() }
@@ -109,14 +122,14 @@ fun LevelTool(onBack: () -> Unit) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Crossfade(targetState = flat, animationSpec = tween(260), label = "levelMode") { isFlat ->
                 if (isFlat) {
-                    FlatLevel(getX = { tiltX }, getY = { tiltY }, level = isLevel)
+                    // 按 0.05° 取整：传感器噪声不再让气泡动画一直跑
+                    FlatLevel(getX = { (tiltX * 20).roundToInt() / 20f }, getY = { (tiltY * 20).roundToInt() / 20f }, level = isLevel)
                 } else {
-                    UprightLevel(getAngle = { horizon }, level = isLevel)
+                    UprightLevel(getAngle = { (horizon * 10).roundToInt() / 10f }, level = isLevel)
                 }
             }
         }
         // 读数
-        val big = if (flat) Fmt.fixed(total.toDouble(), 1) else Fmt.fixed(abs(uprightErr).toDouble(), 1)
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AppText(
                 "$big°",
@@ -125,8 +138,7 @@ fun LevelTool(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             AppText(
-                if (flat) "X ${Fmt.fixed(tiltX.toDouble(), 1)}°    Y ${Fmt.fixed(tiltY.toDouble(), 1)}°"
-                else "相对最近的水平/垂直边",
+                detail,
                 style = T.numberSmall,
                 color = pal.textSecondary,
             )

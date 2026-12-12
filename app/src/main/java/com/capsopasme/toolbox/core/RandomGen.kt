@@ -1,6 +1,7 @@
 package com.capsopasme.toolbox.core
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 import java.security.SecureRandom
 
@@ -64,21 +65,38 @@ object Rng {
         return out
     }
 
+    /**
+     * 在 [min, max] 内按 [digits] 位小数均匀取数：先算出区间里所有可表示的格点，再等概率抽格点，
+     * 所以端点与中间值概率相同，结果也不会带浮点尾数。区间里没有格点时抛异常。
+     */
     fun decimals(
-        min: Double,
-        max: Double,
+        min: BigDecimal,
+        max: BigDecimal,
         digits: Int,
         count: Int,
         sorted: Boolean,
         r: SecureRandom = shared,
-    ): List<Double> {
+    ): List<BigDecimal> {
         require(count in 1..MAX_COUNT) { "count" }
         require(min <= max) { "min > max" }
-        val arr = DoubleArray(count) {
-            val x = min + r.nextDouble() * (max - min)
-            BigDecimal(x).setScale(digits, RoundingMode.HALF_UP).toDouble().coerceIn(min, max)
+        val (lo, hi) = grid(min, max, digits)
+        require(lo <= hi) { "no value at this precision" }
+        val span = hi - lo + BigInteger.ONE
+        val out = ArrayList<BigDecimal>(count)
+        repeat(count) { out += BigDecimal(lo + below(span, r), digits) }
+        if (sorted) out.sort()
+        return out
+    }
+
+    /** [min, max] 内 [digits] 位小数的首末格点（以 10^-digits 为单位）；first > last 表示没有。 */
+    fun grid(min: BigDecimal, max: BigDecimal, digits: Int): Pair<BigInteger, BigInteger> =
+        min.movePointRight(digits).setScale(0, RoundingMode.CEILING).toBigIntegerExact() to
+            max.movePointRight(digits).setScale(0, RoundingMode.FLOOR).toBigIntegerExact()
+
+    private fun below(bound: BigInteger, r: SecureRandom): BigInteger {
+        while (true) {
+            val v = BigInteger(bound.bitLength(), r)
+            if (v < bound) return v
         }
-        if (sorted) arr.sort()
-        return arr.toList()
     }
 }

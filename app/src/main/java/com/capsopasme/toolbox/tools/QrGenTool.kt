@@ -109,7 +109,7 @@ fun QrGenTool(onBack: () -> Unit) {
         ) {
             Crossfade(bits, animationSpec = tween(220), label = "qr") { b ->
                 if (b != null) {
-                    QrCanvas(b, Modifier.fillMaxWidth().aspectRatio(1f).padding(20.dp))
+                    QrCanvas(b, Modifier.fillMaxWidth().aspectRatio(1f))
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         AppIcon(Ic.Qr, Color(0xFFC3C7D1), size = 56.dp)
@@ -195,7 +195,9 @@ private fun QrCanvas(bits: QrBits, modifier: Modifier) {
     Box(
         modifier.drawWithCache {
             val n = bits.size
-            val cell = size.minDimension / n
+            // 静区至少 4 个模块（扫码规范），深色模式下卡片外面是黑的，不能只靠固定边距
+            val quiet = maxOf(size.minDimension * 4f / (n + 8), 12.dp.toPx())
+            val cell = (size.minDimension - 2 * quiet) / n
             val path = Path()
             for (y in 0 until n) {
                 var x = 0
@@ -204,7 +206,12 @@ private fun QrCanvas(bits: QrBits, modifier: Modifier) {
                         // 横向合并连续的深色模块，减少路径段数
                         var e = x
                         while (e + 1 < n && bits[e + 1, y]) e++
-                        path.addRect(Rect(Offset(x * cell, y * cell), Offset((e + 1) * cell, (y + 1) * cell)))
+                        path.addRect(
+                            Rect(
+                                Offset(quiet + x * cell, quiet + y * cell),
+                                Offset(quiet + (e + 1) * cell, quiet + (y + 1) * cell),
+                            ),
+                        )
                         x = e + 1
                     } else {
                         x++

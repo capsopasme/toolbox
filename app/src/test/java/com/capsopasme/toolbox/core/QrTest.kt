@@ -173,4 +173,51 @@ class QrTest {
         assertNull(Links.parse("WIFI:T:WPA;S:Home;P:1234;;"))
         assertNull(Links.parse("https://" + "a".repeat(5000)))
     }
+
+    @Test
+    fun links_backslashEndsAuthority() {
+        val i = Links.parse("https://evil.com\\@good.com/login")!!
+        assertEquals("evil.com", i.host)
+        assertEquals("example.com", Links.parse("https://example.com\\path")!!.host)
+    }
+
+    @Test
+    fun transparentBackgroundIsReadAsWhite() {
+        val (px, w, h) = render(QrEncoder.encode("transparent png", 1))
+        for (i in px.indices) if (px[i] == -1) px[i] = 0          // 白底 → 全透明
+        assertEquals("transparent png", QrDecoder.decodeImage(px, w, h))
+    }
+
+    /** 画一张条形码（竖条，宽 > 高），返回亮度平面。 */
+    private fun barcode(text: String): Triple<ByteArray, Int, Int> {
+        val m = com.google.zxing.oned.Code128Writer().encode(text, com.google.zxing.BarcodeFormat.CODE_128, 600, 240)
+        val y = ByteArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) 0 else -1 }
+        return Triple(y, m.width, m.height)
+    }
+
+    /** 逆时针转 90°：模拟竖持手机时传感器画面里的条形码。 */
+    private fun turnLeft(y: ByteArray, w: Int, h: Int): Triple<ByteArray, Int, Int> {
+        val out = ByteArray(y.size)
+        for (j in 0 until h) for (i in 0 until w) out[(w - 1 - i) * h + j] = y[j * w + i]
+        return Triple(out, h, w)
+    }
+
+    @Test
+    fun liveDecoder_readsBarcodeHeldSideways() {
+        val (up, w, h) = barcode("TOOLBOX-128")
+        val (side, sw, sh) = turnLeft(up, w, h)
+        val straight = QrDecoder.Live()
+        repeat(9) { assertNull(straight.decodeFrame(side, sw, sh, 0, 0, sw, sh, sideways = false)) }
+        val live = QrDecoder.Live()
+        val got = (0 until 6).firstNotNullOfOrNull { live.decodeFrame(side, sw, sh, 0, 0, sw, sh, sideways = true) }
+        assertEquals("TOOLBOX-128", got)
+    }
+
+    @Test
+    fun imageDecoder_readsBarcodeTurned90() {
+        val (up, w, h) = barcode("TOOLBOX-128")
+        val (side, sw, sh) = turnLeft(up, w, h)
+        val px = IntArray(side.size) { i -> if (side[i] == 0.toByte()) 0xFF000000.toInt() else -1 }
+        assertEquals("TOOLBOX-128", QrDecoder.decodeImage(px, sw, sh))
+    }
 }

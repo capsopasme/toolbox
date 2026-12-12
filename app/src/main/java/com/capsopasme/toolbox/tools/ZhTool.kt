@@ -114,7 +114,8 @@ fun ZhTool(onBack: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp)) {
             AppText(if (mode == 0) "繁体结果" else "简体结果", Modifier.weight(1f), T.section, pal.textSecondary)
-            if (output.isNotEmpty()) AppText("${output.length} 字", style = T.caption, color = pal.textTertiary)
+            // 按码点数：扩展区汉字和表情在 Java 里占两个 char，不能直接用 length
+            if (output.isNotEmpty()) AppText("${output.codePointCount(0, output.length)} 字", style = T.caption, color = pal.textTertiary)
         }
         AppCard(Modifier.animateContentSize(tween(200)), padding = 16.dp) {
             when {
@@ -133,9 +134,13 @@ fun ZhTool(onBack: () -> Unit) {
                 }
             }, Modifier.weight(1f), primary = false, icon = Ic.Swap, enabled = output.isNotEmpty())
             FlatButton("复制结果", {
-                copyToClipboard(ctx, output)
-                haptics.confirm()
-                toast("已复制")
+                if (copyToClipboard(ctx, output)) {
+                    haptics.confirm()
+                    toast("已复制")
+                } else {
+                    haptics.reject()
+                    toast("内容过长，复制失败")
+                }
             }, Modifier.weight(1f), icon = Ic.Copy, enabled = output.isNotEmpty())
         }
     }

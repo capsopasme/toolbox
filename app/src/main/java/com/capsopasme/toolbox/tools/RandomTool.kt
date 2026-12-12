@@ -43,6 +43,8 @@ import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.Toggle
 import com.capsopasme.toolbox.ui.ToolScaffold
 import com.capsopasme.toolbox.ui.rememberHaptics
+import java.math.BigDecimal
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -66,6 +68,7 @@ fun RandomTool(onBack: () -> Unit) {
 
     var shownList by remember { mutableStateOf<List<String>>(emptyList()) }
     var spinning by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     /** 校验输入并生成“生成器”；有问题返回错误文字。 */
@@ -82,14 +85,18 @@ fun RandomTool(onBack: () -> Unit) {
             val gen: () -> List<String> = { Rng.integers(lo, hi, count, unique, sorted).map { it.toString() } }
             return gen to null
         } else {
-            val lo = Fmt.parse(minText)
-            val hi = Fmt.parse(maxText)
+            // 用十进制精确值算：0.1 就是 0.1，边界不会因二进制误差多出或少掉一个格点
+            val lo = Fmt.normalize(minText)?.toBigDecimalOrNull()
+            val hi = Fmt.normalize(maxText)?.toBigDecimalOrNull()
             val digits = digitsText.trim().toIntOrNull()
             if (lo == null || hi == null) return null to "最小值和最大值都要填数字"
-            if (kotlin.math.abs(lo) > 1e15 || kotlin.math.abs(hi) > 1e15) return null to "数值范围限制在 ±10¹⁵ 以内"
+            val limit = BigDecimal.valueOf(Rng.LIMIT)
+            if (lo.abs() > limit || hi.abs() > limit) return null to "数值范围限制在 ±10¹⁵ 以内"
             if (lo > hi) return null to "最小值不能大于最大值"
             if (digits == null || digits !in 0..10) return null to "小数位数需要在 0 到 10 之间"
-            val gen: () -> List<String> = { Rng.decimals(lo, hi, digits, count, sorted).map { Fmt.fixed(it, digits) } }
+            val grid = Rng.grid(lo, hi, digits)
+            if (grid.first > grid.second) return null to "范围内没有 $digits 位小数的数，增加小数位数再试"
+            val gen: () -> List<String> = { Rng.decimals(lo, hi, digits, count, sorted).map { it.toPlainString() } }
             return gen to null
         }
     }
@@ -101,7 +108,7 @@ fun RandomTool(onBack: () -> Unit) {
         if (p == null) { haptics.reject(); return }
         val single = countText.trim().toIntOrNull() == 1
         spinning = true
-        scope.launch {
+        job = scope.launch {
             if (single) {
                 // 单个数字：快速滚动几帧再落定，增加仪式感；批量结果直接给出
                 haptics.tick()
@@ -119,7 +126,15 @@ fun RandomTool(onBack: () -> Unit) {
 
     ToolScaffold("随机数生成", onBack) {
         Spacer(Modifier.height(4.dp))
-        Segmented(listOf("整数", "小数"), mode, { mode = it; error = null; shownList = emptyList(); haptics.tick() })
+        Segmented(listOf("整数", "小数"), mode, {
+            // 滚动动画还没放完就切换：先停掉，免得旧模式的结果又冒出来
+            job?.cancel()
+            spinning = false
+            mode = it
+            error = null
+            shownList = emptyList()
+            haptics.tick()
+        })
         Spacer(Modifier.height(16.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -202,9 +217,9 @@ fun RandomTool(onBack: () -> Unit) {
                 if (!spinning) {
                     Spacer(Modifier.height(14.dp))
                     FlatButton("复制", {
-                        copyToClipboard(ctx, shownList.joinToString(if (shownList.size > 1) "\n" else ""))
+                        val ok = copyToClipboard(ctx, shownList.joinToString("\n"))
                         haptics.click()
-                        toast("已复制")
+                        toast(if (ok) "已复制" else "复制失败")
                     }, Modifier.fillMaxWidth(), primary = false, icon = Ic.Copy)
                 }
             }

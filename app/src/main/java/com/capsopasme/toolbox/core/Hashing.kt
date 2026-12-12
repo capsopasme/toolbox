@@ -62,11 +62,21 @@ object Hashing {
     private val PAIRS = Regex("^([0-9a-f]{2}[: -])+[0-9a-f]{2}$")
     private val RUN = Regex("[0-9a-f]{8,}")
 
-    /** 从用户粘贴的内容里提取十六进制摘要（支持 `sha256:xxx`、`AA:BB:..`、校验文件的一行）。 */
-    fun extractHash(s: String): String {
+    private fun hexRuns(s: String): List<String> {
         val t = s.trim().lowercase()
-        if (PAIRS.matches(t)) return t.filter { it in '0'..'9' || it in 'a'..'f' }
-        return RUN.find(t)?.value ?: ""
+        if (PAIRS.matches(t)) return listOf(t.filter { it in '0'..'9' || it in 'a'..'f' })
+        return RUN.findAll(t).map { it.value }.toList()
+    }
+
+    /**
+     * 从用户粘贴的内容里提取十六进制摘要（支持 `sha256:xxx`、`AA:BB:..`、校验文件的一行）。
+     * 一行里可能还有别的十六进制串（文件名里的日期等），优先取长度像摘要的、最长的那段。
+     */
+    fun extractHash(s: String): String = pick(hexRuns(s))
+
+    private fun pick(runs: List<String>): String {
+        val known = runs.filter { run -> HashAlgo.entries.any { it.hexLen == run.length } }
+        return known.ifEmpty { runs }.maxByOrNull { it.length } ?: ""
     }
 
     sealed interface Match {
@@ -78,10 +88,13 @@ object Hashing {
 
     /** 把用户给的期望值与已算出的摘要比对。 */
     fun compare(expectedRaw: String, computed: Map<HashAlgo, String>): Match {
-        val h = extractHash(expectedRaw)
+        val runs = hexRuns(expectedRaw)
+        val h = pick(runs)
         if (h.isEmpty()) return if (expectedRaw.isBlank()) Match.None else Match.Unknown
-        computed.entries.firstOrNull { it.value == h }?.let { return Match.Equal(it.key) }
+        computed.entries.firstOrNull { e -> runs.any { it.length == h.length && it == e.value } }
+            ?.let { return Match.Equal(it.key) }
         computed.entries.firstOrNull { it.key.hexLen == h.length }?.let { return Match.Different(it.key) }
+        computed.entries.firstOrNull { it.value in runs }?.let { return Match.Equal(it.key) }
         return Match.Unknown
     }
 }

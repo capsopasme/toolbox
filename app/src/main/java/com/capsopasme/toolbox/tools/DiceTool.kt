@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +96,9 @@ private fun CoinPane() {
         val nextHeads = Rng.coin()
         scope.launch {
             haptics.tick()
-            val cur = rot.value
+            // 先把累计角度归到一圈以内，抛再多次也不会因为浮点精度丢失而停歪
+            val cur = ((rot.value % 360f) + 360f) % 360f
+            rot.snapTo(cur)
             val turns = 4 + Rng.nextInt(3)                          // 4~6 圈
             var target = (Math.floor((cur / 360f).toDouble()).toFloat() + turns) * 360f
             if (!nextHeads) target += 180f
@@ -150,8 +153,13 @@ private fun CoinPane() {
                 .pressable(pressedScale = 0.97f, onClick = { flip() }),
             contentAlignment = Alignment.Center,
         ) {
-            val a = ((rot.value % 360f) + 360f) % 360f
-            val front = a < 90f || a > 270f
+            // 只在翻过侧棱、朝向改变时重组币面
+            val front by remember {
+                derivedStateOf {
+                    val a = ((rot.value % 360f) + 360f) % 360f
+                    a < 90f || a > 270f
+                }
+            }
             CoinFace(front = front, modifier = Modifier.graphicsLayer { rotationX = if (front) 0f else 180f })
         }
     }

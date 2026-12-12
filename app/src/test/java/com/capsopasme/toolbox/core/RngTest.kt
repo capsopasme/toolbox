@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.math.BigDecimal
 
 class RngTest {
     @Test
@@ -85,22 +86,50 @@ class RngTest {
         }
     }
 
+    private fun dec(s: String) = BigDecimal(s)
+
     @Test
     fun decimals_rangeAndPrecision() {
-        val r = Rng.decimals(-1.5, 2.5, 3, 500, sorted = true)
+        val r = Rng.decimals(dec("-1.5"), dec("2.5"), 3, 500, sorted = true)
         assertEquals(500, r.size)
         assertEquals(r.sorted(), r)
         for (x in r) {
-            assertTrue(x >= -1.5 && x <= 2.5)
-            val scaled = x * 1000.0
-            assertTrue(Math.abs(scaled - Math.rint(scaled)) < 1e-6)
+            assertTrue(x >= dec("-1.5") && x <= dec("2.5"))
+            assertEquals(3, x.scale())
         }
     }
 
     @Test
+    fun decimals_endpointsAreAsLikelyAsTheMiddle() {
+        val r = Rng.decimals(dec("0"), dec("0.4"), 1, 1000, sorted = false) +
+            Rng.decimals(dec("0"), dec("0.4"), 1, 1000, sorted = false)
+        val counts = r.groupingBy { it.toPlainString() }.eachCount()
+        assertEquals(setOf("0.0", "0.1", "0.2", "0.3", "0.4"), counts.keys)
+        for ((value, c) in counts) assertTrue("$value: $c", c in 320..480)
+    }
+
+    @Test
+    fun decimals_keepsLargeValuesExact() {
+        val r = Rng.decimals(dec("999999999999999"), dec("999999999999999"), 10, 2, sorted = false)
+        assertEquals("999999999999999.0000000000", r[0].toPlainString())
+    }
+
+    @Test
     fun decimals_degenerateRange() {
-        val r = Rng.decimals(3.0, 3.0, 2, 5, sorted = false)
-        assertTrue(r.all { it == 3.0 })
+        val r = Rng.decimals(dec("3"), dec("3"), 2, 5, sorted = false)
+        assertTrue(r.all { it.toPlainString() == "3.00" })
+    }
+
+    @Test
+    fun decimals_noValueAtThisPrecision() {
+        val (lo, hi) = Rng.grid(dec("0.12"), dec("0.18"), 1)
+        assertTrue(lo > hi)
+        try {
+            Rng.decimals(dec("0.12"), dec("0.18"), 1, 1, sorted = false)
+            fail("区间里没有一位小数，应抛异常")
+        } catch (_: IllegalArgumentException) {
+        }
+        assertTrue(Rng.decimals(dec("0.12"), dec("0.18"), 2, 20, false).all { it >= dec("0.12") && it <= dec("0.18") })
     }
 
     @Test

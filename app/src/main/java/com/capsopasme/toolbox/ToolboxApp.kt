@@ -53,10 +53,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -67,11 +69,17 @@ import com.capsopasme.toolbox.tools.CryptoTool
 import com.capsopasme.toolbox.tools.DiceTool
 import com.capsopasme.toolbox.tools.HashTool
 import com.capsopasme.toolbox.tools.LevelTool
+import com.capsopasme.toolbox.tools.LightTool
+import com.capsopasme.toolbox.tools.MetalTool
+import com.capsopasme.toolbox.tools.PasswordTool
 import com.capsopasme.toolbox.tools.ProtractorTool
 import com.capsopasme.toolbox.tools.QrGenTool
+import com.capsopasme.toolbox.tools.RainTool
 import com.capsopasme.toolbox.tools.RandomTool
 import com.capsopasme.toolbox.tools.RulerTool
 import com.capsopasme.toolbox.tools.ScanTool
+import com.capsopasme.toolbox.tools.SpeakerTool
+import com.capsopasme.toolbox.tools.TimeTool
 import com.capsopasme.toolbox.tools.UnitTool
 import com.capsopasme.toolbox.tools.ZhTool
 import com.capsopasme.toolbox.ui.AppIcon
@@ -157,8 +165,11 @@ fun ToolboxApp() {
                         val s = 1f - 0.06f * p
                         scaleX = s
                         scaleY = s
-                        alpha = 1f - 0.5f * p
-                    },
+                        // 被工具页完全盖住后设为全透明，省掉整页首页的绘制
+                        alpha = if (p >= 1f && backProgress.value == 0f) 0f else 1f - 0.5f * p
+                    }
+                    // 盖住时对无障碍服务也隐藏
+                    .then(if (selected != null) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
                 HomeScreen(
                     scroll = homeScroll,
@@ -205,9 +216,11 @@ private fun ToolLayer(
                     scaleY = s
                     clip = p < 1f || b > 0f
                     shape = RevealShape(origin, p, 26.dp.toPx() + 22.dp.toPx() * b)
-                },
+                }
+                // 工具页盖在首页上面：吃掉触摸，免得点空白处穿透到下面的色块
+                .pointerInput(Unit) {},
         ) {
-            Box(Modifier.fillMaxSize().background(pal.tint))
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (reveal() >= 1f) 0f else 1f }.background(pal.tint))
             Box(
                 Modifier
                     .fillMaxSize()
@@ -241,10 +254,16 @@ private fun ToolHost(tool: Tool, onBack: () -> Unit) {
         Tool.Protractor -> ProtractorTool(onBack)
         Tool.Level -> LevelTool(onBack)
         Tool.Compass -> CompassTool(onBack)
+        Tool.Metal -> MetalTool(onBack)
+        Tool.Light -> LightTool(onBack)
         Tool.QrGen -> QrGenTool(onBack)
         Tool.Scan -> ScanTool(onBack)
+        Tool.Rain -> RainTool(onBack)
+        Tool.Speaker -> SpeakerTool(onBack)
         Tool.Zh -> ZhTool(onBack)
         Tool.Crypto -> CryptoTool(onBack)
+        Tool.Password -> PasswordTool(onBack)
+        Tool.Time -> TimeTool(onBack)
         Tool.Hash -> HashTool(onBack)
         Tool.Dice -> DiceTool(onBack)
         Tool.Random -> RandomTool(onBack)
@@ -332,7 +351,7 @@ private fun HomeHeader(scroll: ScrollState, playIntro: Boolean) {
         Spacer(Modifier.height(18.dp))
         AppText("工具箱", style = T.hero)
         Spacer(Modifier.height(6.dp))
-        AppText("十二件小工具，随手可用", style = T.body, color = pal.textSecondary)
+        AppText("十八件小工具，随手可用", style = T.body, color = pal.textSecondary)
         Spacer(Modifier.height(24.dp))
         TickStrip(scroll)
     }

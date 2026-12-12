@@ -118,4 +118,12 @@ class CryptoTest {
         assertFalse(TextCrypto.looksEncrypted("hello"))
         assertFalse(TextCrypto.looksEncrypted(""))
     }
+
+    @Test
+    fun invisibleCharactersInPastedTokenAreIgnored() {
+        val token = TextCrypto.encrypt("零宽字符", "pw".toCharArray(), iterations = 1000)
+        val dirty = "\uFEFF" + token.substring(0, 8) + "\u200B\n " + token.substring(8) + "\u2060"
+        org.junit.Assert.assertTrue(TextCrypto.looksEncrypted(dirty))
+        org.junit.Assert.assertEquals("零宽字符", TextCrypto.decrypt(dirty, "pw".toCharArray()))
+    }
 }

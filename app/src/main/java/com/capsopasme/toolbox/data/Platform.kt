@@ -1,7 +1,6 @@
 package com.capsopasme.toolbox.data
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -25,43 +24,46 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-fun copyToClipboard(ctx: Context, text: String, sensitive: Boolean = false) {
-    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+/** 复制到剪贴板。内容太大时系统会拒绝（TransactionTooLarge），返回 false 而不是崩溃。 */
+fun copyToClipboard(ctx: Context, text: String, sensitive: Boolean = false): Boolean {
+    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return false
     val clip = ClipData.newPlainText("toolbox", text)
     if (sensitive && Build.VERSION.SDK_INT >= 33) {
         clip.description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
         }
     }
-    cm.setPrimaryClip(clip)
-}
-
-fun readClipboard(ctx: Context): String? {
-    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return null
-    val clip = cm.primaryClip ?: return null
-    if (clip.itemCount == 0) return null
-    return clip.getItemAt(0).coerceToText(ctx)?.toString()
-}
-
-/** 在默认浏览器中打开链接（优先走“浏览器”选择器，避免被其他 App 的深链接抢走）。 */
-fun openInBrowser(ctx: Context, url: String): Boolean {
-    val uri = Uri.parse(url)
     return try {
-        val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-            .setData(uri)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(intent)
+        cm.setPrimaryClip(clip)
+        true
+    } catch (e: RuntimeException) {
+        false
+    }
+}
+
+fun readClipboard(ctx: Context): String? = try {
+    val clip = ctx.getSystemService(ClipboardManager::class.java)?.primaryClip
+    if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).coerceToText(ctx)?.toString()
+} catch (e: RuntimeException) {
+    null
+}
+
+/**
+ * 在默认浏览器中打开链接。用“浏览器”选择器限定接收方，避免链接被其他 App 的深链接抢走；
+ * 要打开的网址放在主 Intent 里（放进 ACTION_MAIN 里浏览器只会打开首页、不会加载它）。
+ */
+fun openInBrowser(ctx: Context, url: String): Boolean {
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme())
+        .addCategory(Intent.CATEGORY_BROWSABLE)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val browsersOnly = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+    return try {
+        ctx.startActivity(Intent(view).apply { selector = browsersOnly })
         true
     } catch (e: Exception) {
         try {
-            ctx.startActivity(
-                Intent(Intent.ACTION_VIEW, uri)
-                    .addCategory(Intent.CATEGORY_BROWSABLE)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            ctx.startActivity(view)
             true
-        } catch (e2: ActivityNotFoundException) {
-            false
         } catch (e2: Exception) {
             false
         }

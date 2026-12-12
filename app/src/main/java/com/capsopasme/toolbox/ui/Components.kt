@@ -515,7 +515,7 @@ fun ToolScaffold(
                         title,
                         Modifier
                             .weight(1f)
-                            .graphicsLayer { alpha = ((scrollState.value - 56f) / 48f).coerceIn(0f, 1f) },
+                            .graphicsLayer { alpha = ((scrollState.value - 40.dp.toPx()) / 24.dp.toPx()).coerceIn(0f, 1f) },
                         T.title,
                         maxLines = 1,
                     )
@@ -532,7 +532,7 @@ fun ToolScaffold(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(1.dp)
-                    .graphicsLayer { alpha = (scrollState.value / 16f).coerceIn(0f, 1f) }
+                    .graphicsLayer { alpha = (scrollState.value / 8.dp.toPx()).coerceIn(0f, 1f) }
                     .background(pal.hairline),
             )
         }
