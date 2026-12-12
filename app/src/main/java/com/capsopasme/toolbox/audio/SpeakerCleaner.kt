@@ -46,13 +46,18 @@ class SpeakerCleaner(context: Context, private val onInterrupted: () -> Unit) {
             t.release()
             return false
         }
+        // 拿不到焦点（正在通话等）就不出声：清理音很响
+        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            t.release()
+            return false
+        }
         return try {
-            audio.requestAudioFocus(focus)
             t.play()
             track = t
             audio.registerAudioDeviceCallback(devices, null)
             true
         } catch (e: IllegalStateException) {
+            audio.abandonAudioFocusRequest(focus)
             t.release()
             false
         }

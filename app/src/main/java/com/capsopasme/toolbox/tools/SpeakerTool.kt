@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ fun SpeakerTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val resumed = rememberResumed()
+    val stillResumed by rememberUpdatedState(resumed)
 
     var modeIndex by rememberIntPref("speaker_mode", 0)
     val mode = CleanMode.entries[modeIndex.coerceIn(0, CleanMode.entries.lastIndex)]
@@ -126,14 +128,15 @@ fun SpeakerTool(onBack: () -> Unit) {
         scope.launch {
             val tone = withContext(Dispatchers.Default) { SpeakerClean.tone(mode) }
             starting = false
-            if (cleaner.externalOutput()) return@launch
+            // 生成期间接上了耳机，或已经切走：都不再出声
+            if (cleaner.externalOutput() || !stillResumed) return@launch
             if (cleaner.start(tone)) {
                 total = tone.totalMillis
                 secondsLeft = ((total + 999) / 1000).toInt()
                 running = true
                 haptics.thud()
             } else {
-                message = "无法播放清理音"
+                message = "现在无法播放清理音（可能正在通话）"
                 haptics.reject()
             }
         }
