@@ -422,7 +422,7 @@ class LayoutTest {
     private fun sense(type: Int, times: Int, vararg values: Float) {
         rule.runOnIdle {
             val sm = RuntimeEnvironment.getApplication().getSystemService(SensorManager::class.java)
-            val event = SensorEventBuilder.newBuilder().setSensor(sm.getDefaultSensor(type)).setValues(values).build()
+            val event = SensorEventBuilder.newBuilder().setSensor(sm.getDefaultSensor(type)!!).setValues(values).build()
             repeat(times) { shadowOf(sm).sendSensorEventToListeners(event) }
         }
         rule.waitForIdle()
@@ -446,7 +446,7 @@ class LayoutTest {
         sense(Sensor.TYPE_MAGNETIC_FIELD, 30, 300f, 200f, 900f)
         waitForText("发现磁性金属")
         audit("金属探测·探到")
-        rule.onNodeWithText("归零", substring = true).performClick()
+        rule.onNodeWithText("归零（", substring = true).performClick()
         waitForText("取基线中")
         finish()
     }

@@ -15,6 +15,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** 前台服务的生命周期：进入前台 → 开始播放或报错 → 停止后彻底收干净。 */
 @RunWith(RobolectricTestRunner::class)
@@ -52,6 +53,7 @@ class RainServiceTest {
             service.onStartCommand(Intent(RainService.ACTION_PAUSE), 0, 2)
             assertEquals(RainPlayer.Status.Paused, RainPlayer.status)
             service.onStartCommand(Intent(RainService.ACTION_STOP), 0, 3)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))     // 淡出完毕
         } else {
             assertNotNull(RainPlayer.error)
         }

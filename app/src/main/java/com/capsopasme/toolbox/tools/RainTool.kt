@@ -105,7 +105,10 @@ fun RainTool(onBack: () -> Unit) {
     }
 
     LaunchedEffect(RainPlayer.error) {
-        RainPlayer.error?.let { toast(it) }
+        RainPlayer.error?.let {
+            toast(it)
+            RainPlayer.error = null       // 提示过就清掉，下次进页面不重复弹
+        }
     }
 
     // 倒计时只在界面可见时走表

@@ -354,6 +354,12 @@ class RainService : Service() {
     }
 
     private fun shutdown() {
+        releaseAll()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun releaseAll() {
         generation++
         main.removeCallbacks(timerEnd)
         main.removeCallbacks(idleStop)
@@ -366,12 +372,10 @@ class RainService : Service() {
         }
         RainPlayer.status = RainPlayer.Status.Stopped
         RainPlayer.endAt = 0L
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     override fun onDestroy() {
-        shutdown()
+        releaseAll()
         session?.release()
         session = null
         synth.shutdown()

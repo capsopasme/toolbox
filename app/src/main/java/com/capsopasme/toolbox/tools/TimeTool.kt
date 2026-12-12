@@ -83,13 +83,13 @@ fun TimeTool(onBack: () -> Unit) {
     ToolScaffold("时间戳", onBack) {
         AppText("当前时间戳", Modifier.padding(start = 4.dp, bottom = 8.dp), T.section, pal.textSecondary)
         AppCard(padding = 6.dp) {
-            // 毫秒值在点复制的那一刻取，屏幕上只按秒走
-            CopyRow("秒", now.epochSecond.toString()) { copy(Instant.now().epochSecond.toString()) }
-            CopyRow("毫秒", "${now.epochSecond}···") { copy(Instant.now().toEpochMilli().toString()) }
-            CopyRow(
-                "本地 ${Timestamps.offsetLabel(now, zone)}",
-                Timestamps.format(Instant.ofEpochSecond(now.epochSecond), zone),
-            ) { copy(Timestamps.format(Instant.ofEpochSecond(Instant.now().epochSecond), zone)) }
+            // 复制到的就是屏幕上看到的那一刻
+            val seconds = now.epochSecond.toString()
+            val millis = now.toEpochMilli().toString()
+            val local = Timestamps.format(Instant.ofEpochSecond(now.epochSecond), zone)
+            CopyRow("秒", seconds) { copy(seconds) }
+            CopyRow("毫秒", millis) { copy(millis) }
+            CopyRow("本地 ${Timestamps.offsetLabel(now, zone)}", local) { copy(local) }
         }
 
         Spacer(Modifier.height(22.dp))
