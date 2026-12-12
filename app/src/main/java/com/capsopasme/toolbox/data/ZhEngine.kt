@@ -43,6 +43,7 @@ object ZhEngine {
                 s2tPhrases = PhraseMap.parse(lines("phrases_s2t.txt")),
                 t2sPhrases = PhraseMap.parse(lines("phrases_t2s.txt")),
                 twVocab = PhraseMap.parse(lines("vocab_tw.txt")),
+                s2tGuards = PhraseMap.parse(lines("guards_s2t.txt")),
             )
             instance = conv
             return conv

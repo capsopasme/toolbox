@@ -26,6 +26,7 @@ class ZhTest {
                 PhraseMap.parse(lines("phrases_s2t.txt")),
                 PhraseMap.parse(lines("phrases_t2s.txt")),
                 PhraseMap.parse(lines("vocab_tw.txt")),
+                PhraseMap.parse(lines("guards_s2t.txt")),
             )
         }
     }
@@ -106,5 +107,85 @@ class ZhTest {
         val text = "中华人民共和国是一个统一的多民族国家。学习使用电脑软件需要耐心。"
         val back = t2s(s2t(text))
         assertEquals(text, back)
+    }
+
+    /** 词组/常用词层要挡住跨词误匹配；这些用例不依赖单字映射的覆盖面。 */
+    @Test
+    fun phrasesDoNotStraddleWords() {
+        fun keeps(src: String, vararg wrong: String) {
+            val out = s2t(src)
+            for (w in wrong) assertTrue("$src -> $out 不应出现 $w", w !in out)
+        }
+        keeps("管理发展", "髮")
+        keeps("处理发现", "髮")
+        keeps("资金发放", "髮")
+        keeps("总结发言", "髮")
+        keeps("优秀发展", "髮")
+        keeps("里面包括", "麵")
+        keeps("动手表演", "錶")
+        keeps("代表带领", "錶")
+        keeps("这只是开始", "隻")
+        keeps("最多只能", "隻")
+        keeps("完全只有", "隻")
+        keeps("晚上签字", "籤")
+        keeps("创新历史", "曆")
+        keeps("体系带来", "繫")
+    }
+
+    @Test
+    fun weakPhrasesStillApplyOnTheirOwn() {
+        assertTrue("隻" in s2t("这只猫"))
+        assertTrue("麵包" in s2t("买面包"))
+        assertTrue("錶" in s2t("我的手表"))
+        assertTrue("籤" in s2t("抽签决定"))
+        assertTrue("曆" in s2t("农历新年"))
+        assertTrue("髮" in s2t("他去理发"))
+    }
+
+    @Test
+    fun locativeLi() {
+        // 单字映射换成恒等，只看词组表和“方位里”规则
+        fun lines(n: String) = listOf("src/main/assets/zh/$n", "app/src/main/assets/zh/$n").map { File(it) }.first { it.exists() }.readLines(Charsets.UTF_8)
+        val identity = object : CharMapper {
+            override fun s2t(text: String) = text
+            override fun t2s(text: String) = text
+        }
+        val c = ZhConverter(identity, PhraseMap.parse(lines("phrases_s2t.txt")), PhraseMap.EMPTY, PhraseMap.EMPTY, PhraseMap.parse(lines("guards_s2t.txt")))
+        for (src in listOf("书里", "房间里", "箱子里", "山谷里", "日子里", "APP里", "心里正想着", "事故里")) {
+            assertTrue("$src -> ${c.s2t(src, false)}", "裡" in c.s2t(src, false))
+        }
+        for (src in listOf("公里", "千里", "里程碑", "走了十里路", "邻里", "阿里巴巴", "克里斯")) {
+            assertTrue("$src -> ${c.s2t(src, false)}", "裡" !in c.s2t(src, false))
+        }
+    }
+
+    @Test
+    fun standardGlyphForms() {
+        // 单字映射若给出 沈默 / 啓动 这类写法，按原字纠正
+        val icuLike = ZhConverter(
+            object : CharMapper {
+                override fun s2t(text: String) = text.replace('沉', '沈').replace('启', '啓')
+                override fun t2s(text: String) = text
+            },
+            PhraseMap.EMPTY, PhraseMap.EMPTY, PhraseMap.EMPTY,
+        )
+        assertEquals("沉默啟动", icuLike.s2t("沉默启动", false))
+    }
+
+    @Test
+    fun traditionalOnlyVariantsFoldBack() {
+        assertEquals("答复", t2s("答覆"))
+        assertEquals("反复", t2s("反覆"))
+        assertEquals("复苏", t2s("復甦"))
+        assertEquals("硅谷", t2s("矽谷"))
+        assertEquals("瞭望", t2s("瞭望"))
+    }
+
+    @Test
+    fun weakFlagParsing() {
+        val m = PhraseMap.parse(listOf("# 注释=忽略", "?甲乙=子 丙丁=丑"))
+        assertEquals(2 to "子", m.match("甲乙", 0))
+        assertEquals(null, m.match("甲乙", 0) { false })
+        assertEquals(2 to "丑", m.match("丙丁", 0) { false })
     }
 }
