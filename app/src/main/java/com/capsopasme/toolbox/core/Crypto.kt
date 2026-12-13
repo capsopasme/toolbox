@@ -47,12 +47,15 @@ object TextCrypto {
         mac.init(SecretKeySpec(password, "HmacSHA256"))
         mac.update(salt)
         mac.update(byteArrayOf(0, 0, 0, 1))
-        var u = mac.doFinal()
+        val u = mac.doFinal()
         val t = u.copyOf()
         for (i in 1 until iterations) {
-            u = mac.doFinal(u)
+            // 原地写回同一个缓冲区，几十万次迭代不再各分配一个数组
+            mac.update(u)
+            mac.doFinal(u, 0)
             for (j in t.indices) t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
         }
+        java.util.Arrays.fill(u, 0)
         return t
     }
 
@@ -80,8 +83,9 @@ object TextCrypto {
         header[3] = 0
         ByteBuffer.wrap(header, 4, 4).putInt(iterations)
         System.arraycopy(salt, 0, header, 8, SALT_LEN)
-        val key = pbkdf2(pwd, salt, iterations)
+        var key: ByteArray? = null
         try {
+            key = pbkdf2(pwd, salt, iterations)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_LEN * 8, iv))
             c.updateAAD(header)
@@ -92,8 +96,8 @@ object TextCrypto {
             System.arraycopy(ct, 0, out, HEADER_LEN + IV_LEN, ct.size)
             return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(out)
         } finally {
-            java.util.Arrays.fill(key, 0)
-            java.util.Arrays.fill(pwd, 0)
+            key?.fill(0)
+            pwd.fill(0)
         }
     }
 
@@ -114,8 +118,9 @@ object TextCrypto {
         val salt = raw.copyOfRange(8, 8 + SALT_LEN)
         val iv = raw.copyOfRange(HEADER_LEN, HEADER_LEN + IV_LEN)
         val pwd = utf8(password)
-        val key = pbkdf2(pwd, salt, iterations)
+        var key: ByteArray? = null
         try {
+            key = pbkdf2(pwd, salt, iterations)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_LEN * 8, iv))
             c.updateAAD(header)
@@ -126,8 +131,8 @@ object TextCrypto {
         } catch (e: BadPaddingException) {
             throw CryptoException(CryptoException.Kind.Auth, "密码错误，或密文已被修改")
         } finally {
-            java.util.Arrays.fill(key, 0)
-            java.util.Arrays.fill(pwd, 0)
+            key?.fill(0)
+            pwd.fill(0)
         }
     }
 }

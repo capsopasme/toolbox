@@ -92,4 +92,14 @@ class DecibelTest {
         assertEquals(before.leq, after.leq, 0.05)
         assertEquals(before.min, after.min, 0.1)
     }
+
+    @Test
+    fun restartForgetsAnOldClipWarning() {
+        val meter = LevelMeter(48_000, weighted = false)
+        val loud = FloatArray(48_000) { if (it % 2 == 0) 1f else -1f }
+        assertTrue(meter.push(loud, loud.size, 100.0)!!.clipped)
+        meter.restart()
+        val quiet = FloatArray(30_000) { 0.001f }
+        assertFalse(meter.push(quiet, quiet.size, 100.0)!!.clipped)
+    }
 }

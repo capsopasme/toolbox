@@ -83,6 +83,18 @@ class SpeakerCleaner(context: Context, private val onInterrupted: () -> Unit) {
             AudioDeviceInfo.TYPE_HEARING_AID,
             26, // TYPE_BLE_HEADSET（API 31）
             27, // TYPE_BLE_SPEAKER（API 31）
+            30, // TYPE_BLE_BROADCAST（API 33）
+            // Type-C 音箱 / 声卡、有线外放、投屏与底座：清理音同样不该从这些地方出来
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY,
+            AudioDeviceInfo.TYPE_LINE_ANALOG,
+            AudioDeviceInfo.TYPE_LINE_DIGITAL,
+            AudioDeviceInfo.TYPE_AUX_LINE,
+            AudioDeviceInfo.TYPE_HDMI,
+            AudioDeviceInfo.TYPE_HDMI_ARC,
+            29, // TYPE_HDMI_EARC（API 31）
+            AudioDeviceInfo.TYPE_DOCK,
+            31, // TYPE_DOCK_ANALOG（API 34）
         )
     }
 }

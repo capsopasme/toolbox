@@ -45,7 +45,8 @@ object Rng {
             repeat(count) { out += long(min, max, r) }
         } else {
             require(count.toLong() <= span) { "range too small" }
-            if (span <= 100_000L || span <= 4L * count) {
+            // 要取的占范围不小一部分时洗牌；否则直接抽、撞上重来，不为几个数建一个大数组
+            if (span <= 4L * count) {
                 val n = span.toInt()
                 val pool = IntArray(n) { it }
                 for (i in 0 until count) {

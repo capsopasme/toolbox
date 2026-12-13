@@ -43,6 +43,13 @@ private fun NdefRecord.toData() = NdefData(tnf.toInt(), type, payload)
 /** 清空标签用：只含一条空记录。 */
 fun emptyNdefMessage() = NdefMessage(NdefRecord(NdefRecord.TNF_EMPTY, null, null, null))
 
+/** 写后读回核对。清空时有的标签读回来是“没有消息”而不是那条空记录，也算清空成功。 */
+internal fun readBackMatches(written: NdefMessage, back: NdefMessage?): Boolean {
+    fun blank(m: NdefMessage) = m.records.all { it.tnf == NdefRecord.TNF_EMPTY }
+    if (back == null) return blank(written)
+    return back.toByteArray().contentEquals(written.toByteArray()) || (blank(written) && blank(back))
+}
+
 /** 标签读写。所有方法都会阻塞，只能在读卡回调线程里调用。不做锁定、扇区读写和卡片模拟。 */
 object TagIo {
     fun read(tag: Tag): TagInfo {
@@ -110,7 +117,7 @@ object TagIo {
                         else -> {
                             it.writeNdefMessage(message)
                             val back = it.ndefMessage
-                            if (back != null && back.toByteArray().contentEquals(message.toByteArray())) {
+                            if (readBackMatches(message, back)) {
                                 null
                             } else {
                                 "写入后读回不一致，请重试"

@@ -157,6 +157,16 @@ object QrDecoder {
         }
     }
 
+    /** 相册图片解码时的像素预算；超过就按 2 的幂降采样。 */
+    private const val MAX_PIXELS = 8_000_000L
+
+    /** 按总像素数决定降采样倍数。只看长边的话，长截图会被缩到码糊掉。 */
+    fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (width.toLong() * height / (sample.toLong() * sample) > MAX_PIXELS) sample *= 2
+        return sample
+    }
+
     /** 静态图片解码（相册选图）：多种二值化 + 反色 + 转 90°，尽量识别。 */
     fun decodeImage(pixels: IntArray, width: Int, height: Int): String? {
         val flat = flattenOnWhite(pixels)
@@ -164,7 +174,25 @@ object QrDecoder {
         // 横着拍的条形码：整张转 90° 再试一次
         val turned = IntArray(flat.size)
         for (y in 0 until height) for (x in 0 until width) turned[x * height + (height - 1 - y)] = flat[y * width + x]
-        return decodeUpright(turned, height, width)
+        decodeUpright(turned, height, width)?.let { return it }
+        return decodeTiles(flat, width, height)
+    }
+
+    /** 长截图 / 全景图：码在整张里太不起眼时，按短边切成互相重叠一半的方块逐个找。 */
+    private fun decodeTiles(pixels: IntArray, width: Int, height: Int): String? {
+        val side = minOf(width, height)
+        val length = maxOf(width, height)
+        if (length < side * 2) return null
+        val source = RGBLuminanceSource(width, height, pixels)
+        val reader = newReader(true)
+        var start = 0
+        while (true) {
+            val at = minOf(start, length - side)
+            val tile = if (height > width) source.crop(0, at, side, side) else source.crop(at, 0, side, side)
+            decodeOne(reader, BinaryBitmap(HybridBinarizer(tile)))?.let { return it }
+            if (at == length - side) return null
+            start += (side / 2).coerceAtLeast(1)
+        }
     }
 
     private fun decodeUpright(pixels: IntArray, width: Int, height: Int): String? {

@@ -30,30 +30,35 @@ import com.capsopasme.toolbox.ui.AppCard
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.Ic
-import com.capsopasme.toolbox.ui.KeepScreenOn
+import com.capsopasme.toolbox.ui.ChangeCounter
+import com.capsopasme.toolbox.ui.KeepScreenOnWhileActive
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.SensorEffect
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.ToolScaffold
 import com.capsopasme.toolbox.ui.rememberHaptics
 import com.capsopasme.toolbox.ui.rememberSmooth
+import kotlin.math.ln
 
 @Composable
 fun LightTool(onBack: () -> Unit) {
     val pal = LocalPalette.current
     val haptics = rememberHaptics()
-    KeepScreenOn()
+    val motion = remember { ChangeCounter(0.25f) }        // 按对数比较：亮度变化两三成才算
 
     // -1 表示还没有读数
     var lux by remember { mutableFloatStateOf(-1f) }
     var low by remember { mutableFloatStateOf(-1f) }
     var high by remember { mutableFloatStateOf(-1f) }
     var hold by remember { mutableStateOf(false) }
+    // 定格时不用常亮：按系统时间熄屏即可
+    KeepScreenOnWhileActive(motion.count, on = !hold)
 
     val available = SensorEffect(Sensor.TYPE_LIGHT, periodUs = 200_000) { v ->
         val x = v[0]
         if (!hold && x.isFinite() && x >= 0f) {
             lux = x
+            motion.feed(ln(x + 5f))
             if (low < 0f || x < low) low = x
             if (x > high) high = x
         }

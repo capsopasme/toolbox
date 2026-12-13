@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.core.Fmt
@@ -40,7 +42,8 @@ import com.capsopasme.toolbox.core.Motion
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.Ic
-import com.capsopasme.toolbox.ui.KeepScreenOn
+import com.capsopasme.toolbox.ui.ChangeCounter
+import com.capsopasme.toolbox.ui.KeepScreenOnWhileActive
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.LocalToast
 import com.capsopasme.toolbox.ui.Pill
@@ -63,7 +66,6 @@ fun LevelTool(onBack: () -> Unit) {
     val prefs = LocalPrefs.current
     val toast = LocalToast.current
     val haptics = rememberHaptics()
-    KeepScreenOn()
 
     // 滤波后的重力方向（设备坐标系，指向“上”）
     var ax by remember { mutableFloatStateOf(0f) }
@@ -74,6 +76,10 @@ fun LevelTool(onBack: () -> Unit) {
     var rollOff by remember { mutableFloatStateOf(prefs.levelRollOffset) }
     var pitchOff by remember { mutableFloatStateOf(prefs.levelPitchOffset) }
     var isLevel by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    var rotation by remember { mutableIntStateOf(0) }     // 画面相对机身转了几个 90°
+    val motion = remember { ChangeCounter(0.3f) }         // 约 2°：手机还在被摆弄
+    KeepScreenOnWhileActive(motion.count)
 
     val available = SensorEffect(Sensor.TYPE_ACCELEROMETER, periodUs = 33_000) { v ->
         if (!got) {
@@ -86,6 +92,8 @@ fun LevelTool(onBack: () -> Unit) {
             az += (v[2] - az) * k(v[2] - az)
         }
         flat = Motion.isFlat(flat, ax, ay, az)
+        rotation = view.display?.rotation ?: 0             // 横屏左右互换不会触发配置变化，读数时现取
+        motion.feed(ax, ay, az)
         val off = if (flat) hypot(Motion.flatRoll(ax, az) - rollOff, Motion.flatPitch(ay, az) - pitchOff)
         else abs(Motion.nearestRightAngleError(Motion.horizonAngle(ax, ay)))
         // 迟滞：进入要小于 0.5°，超过 0.7° 才算离开，边界上不会反复震动
@@ -95,13 +103,18 @@ fun LevelTool(onBack: () -> Unit) {
     val tiltX by remember { derivedStateOf { Motion.flatRoll(ax, az) - rollOff } }
     val tiltY by remember { derivedStateOf { Motion.flatPitch(ay, az) - pitchOff } }
     val total by remember { derivedStateOf { hypot(tiltX, tiltY) } }
-    val horizon by remember { derivedStateOf { Motion.horizonAngle(ax, ay) } }
+    // 校准值按机身存，画气泡和读数时再转到当前画面方向
+    val viewX by remember { derivedStateOf { Motion.screenX(tiltX, tiltY, rotation) } }
+    val viewY by remember { derivedStateOf { Motion.screenY(tiltX, tiltY, rotation) } }
+    val horizon by remember {
+        derivedStateOf { Motion.horizonAngle(Motion.screenX(ax, ay, rotation), Motion.screenY(ax, ay, rotation)) }
+    }
     val uprightErr by remember { derivedStateOf { Motion.nearestRightAngleError(horizon) } }
     // 只在屏幕上的数字真的变了才重组
     val big by remember { derivedStateOf { Fmt.fixed((if (flat) total else abs(uprightErr)).toDouble(), 1) } }
     val detail by remember {
         derivedStateOf {
-            if (flat) "X ${Fmt.fixed(tiltX.toDouble(), 1)}°    Y ${Fmt.fixed(tiltY.toDouble(), 1)}°"
+            if (flat) "X ${Fmt.fixed(viewX.toDouble(), 1)}°    Y ${Fmt.fixed(viewY.toDouble(), 1)}°"
             else "相对最近的水平/垂直边"
         }
     }
@@ -123,7 +136,7 @@ fun LevelTool(onBack: () -> Unit) {
             Crossfade(targetState = flat, animationSpec = tween(260), label = "levelMode") { isFlat ->
                 if (isFlat) {
                     // 按 0.05° 取整：传感器噪声不再让气泡动画一直跑
-                    FlatLevel(getX = { (tiltX * 20).roundToInt() / 20f }, getY = { (tiltY * 20).roundToInt() / 20f }, level = isLevel)
+                    FlatLevel(getX = { (viewX * 20).roundToInt() / 20f }, getY = { (viewY * 20).roundToInt() / 20f }, level = isLevel)
                 } else {
                     UprightLevel(getAngle = { (horizon * 10).roundToInt() / 10f }, level = isLevel)
                 }

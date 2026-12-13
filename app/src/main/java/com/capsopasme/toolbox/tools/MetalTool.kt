@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -35,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.core.MetalMeter
 import com.capsopasme.toolbox.data.rememberBoolPref
@@ -43,7 +43,8 @@ import com.capsopasme.toolbox.ui.AppIcon
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.Ic
-import com.capsopasme.toolbox.ui.KeepScreenOn
+import com.capsopasme.toolbox.ui.ChangeCounter
+import com.capsopasme.toolbox.ui.KeepScreenOnWhileActive
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.Segmented
 import com.capsopasme.toolbox.ui.SensorEffect
@@ -80,13 +81,14 @@ fun MetalTool(onBack: () -> Unit) {
     val pal = LocalPalette.current
     val haptics = rememberHaptics()
     val resumed = rememberResumed()
-    KeepScreenOn()
+    val motion = remember { ChangeCounter(3f) }           // 磁场变了 3 µT 以上：手机还在移动
 
     var level by rememberIntPref("metal_level", 1)        // 0 低，1 中，2 高
     var sound by rememberBoolPref("metal_sound", false)
     val meter = remember { MetalMeter() }
     val beeper = remember { Beeper() }
-    DisposableEffect(Unit) { onDispose { beeper.release() } }
+    // 切到后台就把音频资源还给系统，回来再按需创建
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { beeper.release() } }
 
     var ready by remember { mutableStateOf(false) }
     var delta10 by remember { mutableIntStateOf(0) }       // 按 0.1 µT 取整，数值不变就不重组
@@ -108,6 +110,7 @@ fun MetalTool(onBack: () -> Unit) {
         ready = base != null
         val d = meter.delta
         field10 = (meter.field * 10).roundToInt()
+        motion.feed(meter.field.toFloat())
         base10 = ((base ?: 0.0) * 10).roundToInt()
         delta10 = (abs(d) * 10).roundToInt()
         strength = if (base != null) MetalMeter.strength(d, threshold) else 0f
@@ -123,6 +126,8 @@ fun MetalTool(onBack: () -> Unit) {
             delay(MetalMeter.pulseInterval(strength))
         }
     }
+
+    KeepScreenOnWhileActive(motion.count, busy = detected)
 
     val arc = rememberSmooth(tauMs = 90f, eps = 0.002f) { strength }
     val arcColor by animateColorAsState(if (detected) pal.danger else pal.accent, tween(160), label = "metalArc")

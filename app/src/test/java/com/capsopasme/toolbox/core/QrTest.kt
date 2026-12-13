@@ -220,4 +220,45 @@ class QrTest {
         val px = IntArray(side.size) { i -> if (side[i] == 0.toByte()) 0xFF000000.toInt() else -1 }
         assertEquals("TOOLBOX-128", QrDecoder.decodeImage(px, sw, sh))
     }
+
+    @Test
+    fun sampleSizeGoesByPixelCountNotLongestSide() {
+        assertEquals(1, QrDecoder.sampleSize(1080, 2400))
+        assertEquals(2, QrDecoder.sampleSize(1080, 12_000))    // 长截图：旧算法会缩到 1/8
+        assertEquals(2, QrDecoder.sampleSize(4000, 3000))
+        assertEquals(4, QrDecoder.sampleSize(8160, 6120))
+    }
+
+    @Test
+    fun imageDecoder_findsCodeInLongScreenshot() {
+        val text = "https://example.com/a/rather/long/link?id=1234567890&from=screenshot"
+        val bits = QrEncoder.encode(text, 1)
+        // 一张塞满文字块和方框图标的长图：整张直接解会被这些干扰带偏，靠分块才认得出
+        val random = java.util.Random(1)
+        val width = 1080
+        val height = 7000
+        val black = 0xFF000000.toInt()
+        val px = IntArray(width * height) { -1 }
+        fun rect(left: Int, top: Int, w: Int, h: Int, color: Int) {
+            for (y in top until minOf(height, top + h)) px.fill(color, y * width + left, y * width + minOf(width, left + w))
+        }
+        repeat(2500) { rect(random.nextInt(width), random.nextInt(height), 3 + random.nextInt(26), 3 + random.nextInt(30), 0xFF202020.toInt()) }
+        repeat(40) {
+            val s = 40 + random.nextInt(80)
+            val x = random.nextInt(width - s)
+            val y = random.nextInt(height - s)
+            rect(x, y, s, s, black)
+            rect(x + s / 7, y + s / 7, s * 5 / 7, s * 5 / 7, -1)
+            rect(x + s * 2 / 7, y + s * 2 / 7, s * 3 / 7, s * 3 / 7, black)
+        }
+        val scale = 4 + random.nextInt(5)
+        val side = (bits.size + 8) * scale
+        val left = random.nextInt(width - side)
+        val top = random.nextInt(height - side)
+        rect(left, top, side, side, -1)
+        for (y in 0 until bits.size) for (x in 0 until bits.size) {
+            if (bits[x, y]) rect(left + (x + 4) * scale, top + (y + 4) * scale, scale, scale, black)
+        }
+        assertEquals(text, QrDecoder.decodeImage(px, width, height))
+    }
 }

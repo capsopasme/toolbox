@@ -77,11 +77,15 @@ class AndroidMic(context: Context, private val blockSize: Int) : MicSource {
         return true
     }
 
-    /** 从当前源开始依次尝试，返回第一个能录音的。 */
-    private fun openAny(): AudioRecord? {
+    /**
+     * 从当前源开始依次尝试，返回第一个能录音的。[s] 是发起换源的采集会话：它一旦被叫停就不再动 [rotation]
+     * （[stop] 只等 300ms，旧线程可能还卡在打开录音机上，这时新会话已经在用 rotation 了）。
+     */
+    private fun openAny(s: Session? = null): AudioRecord? {
         repeat(rotation.size) {
+            if (s != null && !s.running) return null
             open(rotation.current)?.let { return it }
-            rotation.skip()
+            synchronized(rotation) { if (s == null || s.running) rotation.skip() }
         }
         return null
     }
@@ -138,14 +142,14 @@ class AndroidMic(context: Context, private val blockSize: Int) : MicSource {
                     buf[i] = v / 32768f
                 }
                 val muted = silent && record.activeRecordingConfiguration?.isClientSilenced == true
-                mutedBySystem = muted
                 if (!s.running) break
+                mutedBySystem = muted
                 onBlock(buf, blockSize)
                 // 被系统静音时换源没有用
-                if (!muted && rotation.onBlock(silent, blockSize)) {
+                if (!muted && synchronized(rotation) { s.running && rotation.onBlock(silent, blockSize) }) {
                     // 旧的在锁内释放，新的在锁外打开，免得界面线程的 stop() 干等
                     synchronized(s) { release(s) }
-                    val next = openAny()
+                    val next = openAny(s)
                     if (next == null) {
                         if (s.running) onError()
                         break
@@ -169,7 +173,7 @@ class AndroidMic(context: Context, private val blockSize: Int) : MicSource {
     override fun stop() {
         val s = session ?: return
         session = null
-        s.running = false
+        synchronized(rotation) { s.running = false }   // 这之后旧线程不会再改 rotation
         synchronized(s) {
             try {
                 s.record?.stop()

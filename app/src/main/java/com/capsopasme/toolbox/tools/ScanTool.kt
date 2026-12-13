@@ -1,6 +1,7 @@
 package com.capsopasme.toolbox.tools
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -91,7 +92,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.max
 import kotlin.math.min
 
 /** 逐帧解码：只取亮度平面，裁中间 80%，约 9 帧/秒，其余帧直接丢弃。 */
@@ -129,21 +129,20 @@ private class QrAnalyzer(private val onFound: (String) -> Unit) : ImageAnalysis.
 private fun decodeUri(ctx: Context, uri: Uri): String? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    val maxSide = max(bounds.outWidth, bounds.outHeight)
-    while (maxSide / sample > 2048) sample *= 2
-    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val opts = BitmapFactory.Options().apply { inSampleSize = QrDecoder.sampleSize(bounds.outWidth, bounds.outHeight) }
     val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     if (bmp == null) {
         null
     } else {
+        val width = bmp.width
+        val height = bmp.height
+        val px = IntArray(width * height)
         try {
-            val px = IntArray(bmp.width * bmp.height)
-            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-            QrDecoder.decodeImage(px, bmp.width, bmp.height)
+            bmp.getPixels(px, 0, width, 0, 0, width, height)
         } finally {
-            bmp.recycle()
+            bmp.recycle()      // 解码要花一阵子，位图先还掉
         }
+        QrDecoder.decodeImage(px, width, height)
     }
 } catch (_: Throwable) {
     null
@@ -297,7 +296,15 @@ fun ScanTool(onBack: () -> Unit) {
                 IconBtn(Ic.Torch, { torch = !torch; haptics.click() }, tint = if (torch) pal.accent else btnTint, background = btnBg)
                 Spacer(Modifier.width(8.dp))
             }
-            IconBtn(Ic.Image, { picking = true; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, tint = btnTint, background = btnBg)
+            IconBtn(Ic.Image, {
+                picking = true
+                try {
+                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } catch (_: ActivityNotFoundException) {
+                    picking = false
+                    toast("系统里没有能选图片的应用")
+                }
+            }, tint = btnTint, background = btnBg)
         }
 
         // 底部：自动跳转开关

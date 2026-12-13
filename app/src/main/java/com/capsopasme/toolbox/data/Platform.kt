@@ -99,7 +99,8 @@ fun saveBitmapToGallery(ctx: Context, bmp: Bitmap, name: String): Boolean {
     val resolver = ctx.contentResolver
     val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
     return try {
-        resolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: error("no stream")
+        resolver.openOutputStream(uri)?.use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) { "compress" } }
+            ?: error("no stream")
         values.clear()
         values.put(MediaStore.Images.Media.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
@@ -113,7 +114,7 @@ fun saveBitmapToGallery(ctx: Context, bmp: Bitmap, name: String): Boolean {
 fun shareBitmap(ctx: Context, bmp: Bitmap, name: String): Boolean = try {
     val dir = File(ctx.cacheDir, "qr").apply { mkdirs() }
     val file = File(dir, "$name.png")
-    file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    file.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) { "compress" } }
     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"

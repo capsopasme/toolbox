@@ -62,7 +62,8 @@ internal fun rememberAccess(vararg permissions: String): Access {
     }
     val list = remember { arrayOf(*permissions) }
     LaunchedEffect(Unit) {
-        if (!asked && granted.size < list.size) launcher.launch(list)
+        // 已经给了一部分（比如只给大致位置）就不再自动弹框，由页面上的按钮发起
+        if (!asked && granted.isEmpty()) launcher.launch(list)
     }
     return Access(granted, asked) { launcher.launch(list) }
 }

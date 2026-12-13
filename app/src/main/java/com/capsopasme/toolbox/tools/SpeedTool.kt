@@ -53,7 +53,7 @@ import com.capsopasme.toolbox.ui.AppIcon
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.FlatButton
 import com.capsopasme.toolbox.ui.Ic
-import com.capsopasme.toolbox.ui.KeepScreenOn
+import com.capsopasme.toolbox.ui.KeepScreenOnWhileActive
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.Segmented
 import com.capsopasme.toolbox.ui.T
@@ -63,6 +63,8 @@ import com.capsopasme.toolbox.ui.rememberResumed
 import com.capsopasme.toolbox.ui.rememberSmooth
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private const val STALE_FIX_NANOS = 10_000_000_000L
 
 /** 行程统计只放在进程内存里：离开速度页再回来还在，应用进程结束即清掉。 */
 internal object TripStore {
@@ -135,7 +137,9 @@ fun SpeedTool(onBack: () -> Unit) {
                         lastFixAt = 0
                     }
                 },
-                onFix = { loc ->
+                onFix = fix@{ loc ->
+                    // 系统偶尔会先补发一个缓存点：太旧的不算
+                    if (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos > STALE_FIX_NANOS) return@fix
                     val accuracy = if (loc.hasAccuracy()) loc.accuracy else null
                     trip.add(
                         Fix(
@@ -176,7 +180,8 @@ fun SpeedTool(onBack: () -> Unit) {
         lost = true
         reading = reading.copy(speed = null, bearing = null)
     }
-    KeepScreenOn(active && enabled)
+    // 在动就一直亮；停着超过十分钟（多半是忘了关）交还给系统熄屏
+    KeepScreenOnWhileActive(Unit, on = active && enabled, busy = (reading.speed ?: 0.0) > 0.8, timeoutMs = 600_000L)
 
     val unit = SpeedUnit.entries.getOrElse(unitIndex) { SpeedUnit.Kmh }
     val speed = reading.speed?.let { unit.speed(it) }
@@ -189,9 +194,11 @@ fun SpeedTool(onBack: () -> Unit) {
                 NoticePanel(
                     Ic.Pin,
                     "需要“精确位置”",
-                    "现在只给了大致位置，算不出速度。请在权限设置里打开“使用确切位置”。",
-                    action = "打开系统设置",
-                    onAction = { openAppSettings(ctx) },
+                    "现在只给了大致位置，算不出速度。系统不再弹框时，请在权限设置里打开“使用确切位置”。",
+                    action = "授予精确位置",
+                    onAction = access.request,
+                    secondary = "打开系统设置",
+                    onSecondary = { openAppSettings(ctx) },
                 )
             } else {
                 AccessPanel(access, Ic.Pin, "需要定位权限", "只在本页打开时用 GPS 计算速度和里程，位置不保存、不上传。")

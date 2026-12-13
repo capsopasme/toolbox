@@ -682,7 +682,7 @@ class LayoutTest {
                 speed = speedMs
                 bearing = 45f
                 time = 1_000L * second
-                elapsedRealtimeNanos = 1_000_000_000L * second
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() + 1_000_000_000L * second   // 太旧的点会被丢掉
             }
             shadowOf(lm).simulateLocation(loc)
         }

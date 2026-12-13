@@ -122,8 +122,10 @@ fun NfcTool(onBack: () -> Unit) {
                     enabled = adapter.isEnabled
                 }
             }
+            // 发广播的是 NFC 进程（uid 1027，不是 system），Android 14 起“不导出”的接收器收不到它。
+            // 这是受保护广播，第三方应用伪造不了，导出没有风险。
             ContextCompat.registerReceiver(
-                ctx, receiver, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+                ctx, receiver, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED,
             )
             onPauseOrDispose { ctx.unregisterReceiver(receiver) }
         }

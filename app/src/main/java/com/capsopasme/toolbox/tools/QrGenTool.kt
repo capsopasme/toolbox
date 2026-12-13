@@ -73,7 +73,7 @@ fun QrGenTool(onBack: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var link by rememberSaveable { mutableStateOf("") }
     var ssid by rememberSaveable { mutableStateOf("") }
-    var pass by rememberSaveable { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }        // 密码不进 saved instance state
     var security by rememberIntPref("qr_security", 0)
     var hidden by rememberBoolPref("qr_hidden", false)
     var level by rememberIntPref("qr_level", 1)

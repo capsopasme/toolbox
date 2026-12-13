@@ -20,6 +20,10 @@ object RainPlayer {
     var kind by mutableStateOf(RainKind.Rain)
         internal set
 
+    /** 定时到点后的淡出阶段（此时 [status] 仍是 [Status.Playing]）。 */
+    var fading by mutableStateOf(false)
+        internal set
+
     /** 定时结束的时刻（elapsedRealtime 毫秒）；0 表示不定时。 */
     var endAt by mutableStateOf(0L)
         internal set

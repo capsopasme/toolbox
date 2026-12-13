@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -43,7 +44,8 @@ import com.capsopasme.toolbox.core.Motion
 import com.capsopasme.toolbox.ui.AppIcon
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.Ic
-import com.capsopasme.toolbox.ui.KeepScreenOn
+import com.capsopasme.toolbox.ui.ChangeCounter
+import com.capsopasme.toolbox.ui.KeepScreenOnWhileActive
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.SensorEffect
 import com.capsopasme.toolbox.ui.T
@@ -62,7 +64,9 @@ fun CompassTool(onBack: () -> Unit) {
     val pal = LocalPalette.current
     val haptics = rememberHaptics()
     val tm = rememberTextMeasurer()
-    KeepScreenOn()
+    val view = LocalView.current
+    val motion = remember { ChangeCounter(5f) }
+    KeepScreenOnWhileActive(motion.count)
 
     val rot = remember { FloatArray(9) }
     val cont = remember { floatArrayOf(0f) }          // 展开后的连续角度，避免 359→0 时转一整圈
@@ -78,7 +82,7 @@ fun CompassTool(onBack: () -> Unit) {
     ) { v ->
         SensorManager.getRotationMatrixFromVector(rot, v)
         flat = Motion.compassFlat(flat, rot[8])
-        val h = Motion.heading(rot, flat)
+        val h = Motion.heading(rot, flat, view.display?.rotation ?: 0)
         if (!got) {
             cont[0] = h
             got = true
@@ -87,6 +91,7 @@ fun CompassTool(onBack: () -> Unit) {
         }
         // 小于 0.3° 的抖动不刷新：放着不动时不再逐帧重绘
         if (abs(cont[0] - heading) >= 0.3f) heading = cont[0]
+        motion.feed(cont[0])
     }
 
     val dial = rememberSmooth(tauMs = 80f, eps = 0.02f) { heading }
@@ -201,7 +206,7 @@ fun CompassTool(onBack: () -> Unit) {
                 AppText("精度较低：握住手机在空中画 ∞ 字校准", style = T.caption, color = pal.danger)
             } else {
                 AppText(
-                    if (flat) "平放时以机顶方向为准" else "竖持时以后摄方向为准",
+                    if (flat) "平放时以屏幕上方为准" else "竖持时以后摄方向为准",
                     style = T.caption,
                     color = pal.textTertiary,
                 )

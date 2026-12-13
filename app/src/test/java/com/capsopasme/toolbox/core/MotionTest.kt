@@ -108,4 +108,31 @@ class MotionTest {
         assertEquals("北", Motion.cardinal(359f))
         assertEquals("北", Motion.cardinal(-10f))
     }
+
+    @Test
+    fun screenAxesFollowDisplayRotation() {
+        // 机身 +x 这个方向，在各个画面旋转下落在画面的哪边
+        val expected = listOf(1f to 0f, 0f to 1f, -1f to 0f, 0f to -1f)
+        for ((rotation, e) in expected.withIndex()) {
+            assertEquals(e.first, Motion.screenX(1f, 0f, rotation), 0f)
+            assertEquals(e.second, Motion.screenY(1f, 0f, rotation), 0f)
+        }
+        // 旋转只换方向，不改长度和相互垂直
+        for (rotation in 0..3) {
+            val x = Motion.screenX(3f, 4f, rotation)
+            val y = Motion.screenY(3f, 4f, rotation)
+            assertEquals(25f, x * x + y * y, 1e-4f)
+        }
+    }
+
+    @Test
+    fun compassUsesTheTopOfThePicture() {
+        // 平放、机顶朝北：设备坐标系与世界坐标系重合
+        val r = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        assertEquals(0f, Motion.heading(r, true, 0), 1e-3f)
+        // 手机逆时针横过来（rotation 1）：画面上方是机身右侧，指向东
+        assertEquals(90f, Motion.heading(r, true, 1), 1e-3f)
+        assertEquals(180f, Motion.heading(r, true, 2), 1e-3f)
+        assertEquals(270f, Motion.heading(r, true, 3), 1e-3f)
+    }
 }

@@ -11,11 +11,13 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -23,7 +25,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.capsopasme.toolbox.data.findActivity
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -73,6 +76,7 @@ fun rememberResumed(): Boolean {
 
 /**
  * 指数平滑到目标值，逐帧推进；到位后协程挂起，不再占用帧回调（静止时零开销）。
+ * 目标在推进途中改变时不重启动画，下一帧直接朝新目标走（传感器更新比屏幕帧率慢，重启会丢帧）。
  * 返回值只应在绘制/布局阶段读取，避免触发重组。
  */
 @Composable
@@ -80,16 +84,21 @@ fun rememberSmooth(tauMs: Float = 90f, eps: Float = 0.01f, target: () -> Float):
     val state: MutableFloatState = remember { mutableFloatStateOf(target()) }
     val t by rememberUpdatedState(target)
     LaunchedEffect(Unit) {
-        snapshotFlow { t() }.collectLatest { goal ->
-            var last = androidx.compose.runtime.withFrameNanos { it }
-            while (abs(goal - state.floatValue) > eps) {
-                val now = androidx.compose.runtime.withFrameNanos { it }
-                val dt = (now - last) / 1_000_000f
-                last = now
-                val k = 1f - exp(-dt / tauMs)
-                state.floatValue += (goal - state.floatValue) * k
+        snapshotFlow { t() }.conflate().collect {
+            var last = 0L
+            while (true) {
+                val goal = t()
+                if (!goal.isFinite() || abs(goal - state.floatValue) <= eps) {
+                    if (goal.isFinite()) state.floatValue = goal
+                    break
+                }
+                withFrameNanos { now ->
+                    // 从静止醒来的第一帧没有上一帧时间，按一帧 16ms 算
+                    val dt = if (last == 0L) 16f else (now - last) / 1_000_000f
+                    last = now
+                    state.floatValue += (goal - state.floatValue) * (1f - exp(-dt / tauMs))
+                }
             }
-            state.floatValue = goal
         }
     }
     return state
@@ -136,7 +145,7 @@ fun ImmersiveEffect(hide: Boolean = true) {
     }
 }
 
-/** 界面可见期间保持屏幕常亮（水平仪 / 指南针 / 扫码 / 探测）。 */
+/** 界面可见期间保持屏幕常亮。长时间盯着看的测量类页面用 [KeepScreenOnWhileActive]。 */
 @Composable
 fun KeepScreenOn(on: Boolean = true) {
     val view = LocalView.current
@@ -144,6 +153,45 @@ fun KeepScreenOn(on: Boolean = true) {
         if (on && screenOnHolds.acquire(view)) view.keepScreenOn = true
         onDispose {
             if (on && screenOnHolds.release(view)) view.keepScreenOn = false
+        }
+    }
+}
+
+private const val IDLE_SCREEN_MS = 180_000L
+
+/**
+ * 同 [KeepScreenOn]，但 [activity] 长时间没变（手机被放下忘了）就放手，交还给系统的熄屏时间。
+ * [activity] 一变就重新计时；[busy] 为 true 时不计时。
+ */
+@Composable
+fun KeepScreenOnWhileActive(activity: Any, on: Boolean = true, busy: Boolean = false, timeoutMs: Long = IDLE_SCREEN_MS) {
+    var idle by remember { mutableStateOf(false) }
+    val resumed = rememberResumed()
+    LaunchedEffect(activity, busy, resumed) {
+        idle = false
+        if (!busy) {
+            delay(timeoutMs)
+            idle = true
+        }
+    }
+    KeepScreenOn(on && !idle)
+}
+
+/** 读数离上次的基准超过 [threshold] 就记一次“动了”；[count] 用来给 [KeepScreenOnWhileActive] 续时。 */
+class ChangeCounter(private val threshold: Float) {
+    private var x0 = 0f
+    private var y0 = 0f
+    private var z0 = 0f
+
+    var count by mutableIntStateOf(0)
+        private set
+
+    fun feed(x: Float, y: Float = 0f, z: Float = 0f) {
+        if (count == 0 || abs(x - x0) > threshold || abs(y - y0) > threshold || abs(z - z0) > threshold) {
+            x0 = x
+            y0 = y
+            z0 = z
+            count++
         }
     }
 }

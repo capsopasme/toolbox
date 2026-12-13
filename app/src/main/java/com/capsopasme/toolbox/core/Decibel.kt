@@ -120,6 +120,7 @@ class LevelMeter(private val sampleRate: Int, val weighted: Boolean) {
     fun restart() {
         seen = 0
         fastPower = 0.0
+        clipHold = 0        // 暂停前的削顶提示不带到下一次
     }
 
     /** 界面线程调用；下一块数据到达时由处理线程清零统计，避免两个线程同时改数。 */

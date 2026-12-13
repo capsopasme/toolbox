@@ -63,7 +63,9 @@ class Trip {
         if (v == null && prev != null && dt in 500..5000 && acc <= 15f && (prev.accuracy ?: 99f) <= 15f) {
             v = haversine(prev.lat, prev.lon, fix.lat, fix.lon) / (dt / 1000.0)
         }
-        if (v != null && v < STILL) v = 0.0
+        // 低速且不超过芯片自报的速度误差：和“站着没动”分不开（室内、楼间的漂移常见）
+        val noise = fix.speedAccuracy?.toDouble() ?: 0.0
+        if (v != null && (v < STILL || (v <= noise && v < DRIFT_MAX))) v = 0.0
         speed = v
 
         if (v != null) {
@@ -82,7 +84,8 @@ class Trip {
                 val d = haversine(prev.lat, prev.lon, fix.lat, fix.lon)
                 if (d / (dt / 1000.0) < 100) {
                     distance += d
-                    movingMs += dt
+                    // 两端都在动才把整段算作行进；一端是停着的，只按这段路需要的时间算，免得把停车算进去
+                    movingMs += if (v > 0 && lastSpeed > 0) dt else min(dt, (d / maxOf(v, lastSpeed) * 1000).toLong())
                 }
             }
         }
@@ -107,6 +110,8 @@ class Trip {
         const val MAX_ACCURACY = 50f
         /** 低于约 2 km/h 当作静止。 */
         const val STILL = 0.6
+        /** 按误差判静止只在低于这个速度时用：高速下误差再大也不会是没动。 */
+        private const val DRIFT_MAX = 3.0
         private const val CONTINUOUS_MS = 4_000L
         private const val GAP_MS = 180_000L
 

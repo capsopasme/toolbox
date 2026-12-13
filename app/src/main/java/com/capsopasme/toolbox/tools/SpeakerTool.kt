@@ -50,6 +50,7 @@ import com.capsopasme.toolbox.ui.ToolScaffold
 import com.capsopasme.toolbox.ui.rememberHaptics
 import com.capsopasme.toolbox.ui.rememberResumed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +77,12 @@ fun SpeakerTool(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
 
     val cleanerHolder = remember { arrayOfNulls<SpeakerCleaner>(1) }
+    // 正在后台生成清理音的任务：停止、换模式、切后台时必须一起取消，否则生成完照样开播
+    val pending = remember { arrayOfNulls<Job>(1) }
     fun stop() {
+        pending[0]?.cancel()
+        pending[0] = null
+        starting = false
         cleanerHolder[0]?.stop()
         running = false
         progress = 0f
@@ -125,7 +131,7 @@ fun SpeakerTool(onBack: () -> Unit) {
             return
         }
         starting = true
-        scope.launch {
+        pending[0] = scope.launch {
             val tone = withContext(Dispatchers.Default) { SpeakerClean.tone(mode) }
             starting = false
             // 生成期间接上了耳机，或已经切走：都不再出声

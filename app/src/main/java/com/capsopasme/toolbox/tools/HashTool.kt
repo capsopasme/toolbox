@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.coroutineContext
@@ -113,10 +115,14 @@ fun HashTool(onBack: () -> Unit) {
 
     val algos = HashAlgo.entries.filter { mask and (1 shl it.ordinal) != 0 }
 
+    val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            file = queryInfo(ctx, uri)
-            haptics.click()
+            // 查文件名和大小要问对方的 ContentProvider，网盘类的可能很慢，别堵界面线程
+            scope.launch {
+                file = withContext(Dispatchers.IO) { queryInfo(ctx, uri) }
+                haptics.click()
+            }
         }
     }
 

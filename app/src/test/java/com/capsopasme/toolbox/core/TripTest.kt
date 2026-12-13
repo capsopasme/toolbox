@@ -103,4 +103,24 @@ class TripTest {
         assertEquals(19.438, SpeedUnit.Knot.speed(10.0), 1e-3)
         assertEquals(1.0, SpeedUnit.Mph.distance(1609.344), 1e-12)
     }
+
+    @Test
+    fun driftWithinTheReportedSpeedErrorIsStill() {
+        val t = Trip()
+        for (s in 0..30) t.add(fix(s.toDouble(), (s % 3).toDouble(), 1.2f, acc = 20f, spdAcc = 1.5f))
+        assertEquals(0.0, t.speed!!, 0.0)
+        assertEquals(0.0, t.distance, 0.0)
+        // 高速时误差再大也不按静止处理
+        t.add(fix(31.0, 20.0, 20f, spdAcc = 25f))
+        assertEquals(20.0, t.speed!!, 1e-9)
+    }
+
+    @Test
+    fun waitingBeforeAGapIsNotMovingTime() {
+        val t = Trip()
+        t.add(fix(0.0, 0.0, 0f))
+        t.add(fix(120.0, 100.0, 10f))       // 停了两分钟（期间丢星），开出 100 米后收到信号
+        assertEquals(100.0, t.distance, 1.0)
+        assertEquals(10_000.0, t.movingMs.toDouble(), 100.0)
+    }
 }

@@ -128,7 +128,8 @@ fun RainTool(onBack: () -> Unit) {
                     KindCard(k, k == kind, Modifier.weight(1f)) {
                         haptics.tick()
                         kindPref = k.ordinal
-                        if (active) RainPlayer.play(ctx, k, RainService.KEEP_TIMER, volume / 100f)
+                        // 淡出途中点音色 = 还想听：按当前选的时长重新定时
+                        if (active) RainPlayer.play(ctx, k, if (RainPlayer.fading) minutes else RainService.KEEP_TIMER, volume / 100f)
                     }
                 }
             }
@@ -161,7 +162,11 @@ fun RainTool(onBack: () -> Unit) {
                 when (status) {
                     RainPlayer.Status.Stopped -> "点按播放"
                     RainPlayer.Status.Preparing -> "正在生成雨声…"
-                    RainPlayer.Status.Playing -> if (endAt != 0L) "${formatRemaining(endAt - now)} 后停止" else "正在播放"
+                    RainPlayer.Status.Playing -> when {
+                        RainPlayer.fading -> "定时结束，正在淡出"
+                        endAt != 0L -> "${formatRemaining(endAt - now)} 后停止"
+                        else -> "正在播放"
+                    }
                     RainPlayer.Status.Paused -> "已暂停"
                 },
                 style = T.label.copy(fontFeatureSettings = "tnum"),

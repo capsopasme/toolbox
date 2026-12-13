@@ -40,10 +40,38 @@ object Motion {
     /** 与最近的 90° 倍数之间的误差，范围 [-45, 45]。 */
     fun nearestRightAngleError(deg: Float): Float = deg - 90f * (deg / 90f).roundToInt()
 
-    /** 朝向：平放用机顶方向，竖立用后摄方向。[r] 是 9 元旋转矩阵（设备→世界）。 */
-    fun heading(r: FloatArray, useTop: Boolean): Float {
+    /**
+     * 把设备坐标系里屏幕平面上的分量转到当前画面的坐标系（x 向画面右，y 向画面上）。
+     * [rotation] 是 Display.rotation：0..3 对应 0° / 90° / 180° / 270°。
+     */
+    fun screenX(x: Float, y: Float, rotation: Int): Float = when (rotation) {
+        1 -> -y
+        2 -> -x
+        3 -> y
+        else -> x
+    }
+
+    fun screenY(x: Float, y: Float, rotation: Int): Float = when (rotation) {
+        1 -> x
+        2 -> -y
+        3 -> -x
+        else -> y
+    }
+
+    /**
+     * 朝向：平放用画面上方（竖屏时即机顶），竖立用后摄方向。
+     * [r] 是 9 元旋转矩阵（设备→世界），[rotation] 同 [screenX]。
+     */
+    fun heading(r: FloatArray, useTop: Boolean, rotation: Int = 0): Float {
         val deg = if (useTop) {
-            Math.toDegrees(atan2(r[1], r[4]).toDouble())
+            // 画面上方在设备坐标系里：竖屏 +y，横屏 ±x
+            val (east, north) = when (rotation) {
+                1 -> r[0] to r[3]
+                2 -> -r[1] to -r[4]
+                3 -> -r[0] to -r[3]
+                else -> r[1] to r[4]
+            }
+            Math.toDegrees(atan2(east, north).toDouble())
         } else {
             Math.toDegrees(atan2(-r[2], -r[5]).toDouble())
         }.toFloat()
