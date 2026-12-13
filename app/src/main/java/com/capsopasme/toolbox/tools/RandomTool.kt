@@ -209,7 +209,12 @@ fun RandomTool(onBack: () -> Unit) {
                     }
                     AppCard(padding = 16.dp) {
                         AppText(
-                            joined.take(MAX_SHOWN_CHARS) + if (joined.length > MAX_SHOWN_CHARS) " …" else "",
+                            // 太长时在完整的数字处截断（半个数字会被当成结果），“…”用不换行空格黏在后面
+                            if (joined.length <= MAX_SHOWN_CHARS) {
+                                joined
+                            } else {
+                                joined.take(MAX_SHOWN_CHARS + 1).substringBeforeLast("  ") + "\u00A0…"
+                            },
                             style = T.mono,
                         )
                     }

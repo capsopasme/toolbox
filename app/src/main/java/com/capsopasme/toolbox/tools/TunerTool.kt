@@ -282,7 +282,7 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
             IconBtn(Ic.Plus, { if (a4 < Notes.A4_MAX) { a4++; haptics.tick() } }, background = pal.surfaceAlt, size = 40.dp, iconSize = 18.dp)
         }
         AppText(
-            "声音只在内存里分析，不录音、不保存。在安静处、靠近乐器时最准。",
+            "声音只在内存里分析，不录音。安静处靠近乐器最准。",
             Modifier.fillMaxWidth(),
             T.caption,
             pal.textTertiary,

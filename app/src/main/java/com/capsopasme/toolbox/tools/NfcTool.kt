@@ -107,6 +107,7 @@ internal class NfcState {
 fun NfcTool(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val haptics = rememberHaptics()
+    val toast = LocalToast.current
     val adapter = remember { NfcAdapter.getDefaultAdapter(ctx) }
     val state = remember { NfcState() }
     var enabled by remember { mutableStateOf(adapter?.isEnabled == true) }
@@ -148,11 +149,20 @@ fun NfcTool(onBack: () -> Unit) {
                                     }
                                 }
                             } else {
-                                val info = TagIo.read(tag)
+                                // 个别标签会让系统接口抛异常，不能因此闪退
+                                val info = try {
+                                    TagIo.read(tag)
+                                } catch (_: RuntimeException) {
+                                    null
+                                }
                                 main.post {
-                                    if (alive) {
+                                    if (!alive) return@post
+                                    if (info != null) {
                                         state.info = info
                                         haptics.confirm()
+                                    } else {
+                                        haptics.reject()
+                                        toast("读取失败，请拿开后再贴一次")
                                     }
                                 }
                             }
@@ -472,7 +482,7 @@ private fun WritePanel(state: NfcState) {
             problem = Ndef.wifiProblem(ssid, password, open)
             if (problem == null) record = Ndef.wifiRecord(ssid, password, open)
             AppText(
-                "支持 WPA/WPA2 和开放网络。标签里的密码是明文，拿到标签的人都能读出来。",
+                "支持 WPA/WPA2 和开放网络。\n标签里的密码是明文，拿到标签的人都能读出来。",
                 Modifier.padding(start = 4.dp, top = 8.dp),
                 T.caption,
                 pal.textTertiary,

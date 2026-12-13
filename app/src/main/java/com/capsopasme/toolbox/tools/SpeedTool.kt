@@ -163,6 +163,9 @@ fun SpeedTool(onBack: () -> Unit) {
                 trip.pause()
                 reading = read(trip, null, null)
                 lastFixAt = 0
+                lost = false
+                used = 0
+                visible = 0
             }
         }
     }
@@ -285,7 +288,7 @@ fun SpeedTool(onBack: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         AppText(
-            "只在本页打开时定位，离开即停，期间的路程不计入。开车时请固定好手机，别分心看屏幕。",
+            "只在本页打开时定位，离开即停，期间路程不计入。\n开车时请固定好手机，别分心看屏幕。",
             Modifier.fillMaxWidth(),
             T.caption,
             pal.textTertiary,

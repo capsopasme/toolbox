@@ -193,7 +193,7 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
                         else -> "正在测量…"
                     },
                     style = T.heading,
-                    color = if (failed || deaf || level?.clipped == true) pal.danger else pal.accent,
+                    color = if (failed || deaf || level?.clipped == true || (now != null && now >= 85)) pal.danger else pal.accent,
                     textAlign = TextAlign.Center,
                 )
                 if (failed) {
@@ -295,7 +295,7 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
         }
         Spacer(Modifier.height(8.dp))
         AppText(
-            "手机麦克风未经计量校准，仅供参考；有标准声级计时，用“校准”对齐读数。",
+            "手机麦克风未经计量校准，读数仅供参考。\n有标准声级计时，可用“校准”对齐。",
             Modifier.fillMaxWidth(),
             T.caption,
             pal.textTertiary,
