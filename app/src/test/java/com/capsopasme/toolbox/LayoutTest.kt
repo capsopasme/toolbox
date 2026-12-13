@@ -1,7 +1,11 @@
 package com.capsopasme.toolbox
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationManager
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +35,16 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.audio.MicSource
 import com.capsopasme.toolbox.audio.RainPlayer
+import com.capsopasme.toolbox.core.NfcContent
+import com.capsopasme.toolbox.data.TagInfo
 import com.capsopasme.toolbox.core.HashAlgo
 import com.capsopasme.toolbox.core.Links
 import com.capsopasme.toolbox.core.Units
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.data.Prefs
+import com.capsopasme.toolbox.tools.CircleTool
 import com.capsopasme.toolbox.tools.CompassTool
 import com.capsopasme.toolbox.tools.CryptoTool
 import com.capsopasme.toolbox.tools.DiceTool
@@ -44,6 +52,10 @@ import com.capsopasme.toolbox.tools.HashTool
 import com.capsopasme.toolbox.tools.LevelTool
 import com.capsopasme.toolbox.tools.LightTool
 import com.capsopasme.toolbox.tools.MetalTool
+import com.capsopasme.toolbox.tools.MeterScreen
+import com.capsopasme.toolbox.tools.NfcScreen
+import com.capsopasme.toolbox.tools.NfcState
+import com.capsopasme.toolbox.tools.Outcome
 import com.capsopasme.toolbox.tools.PasswordTool
 import com.capsopasme.toolbox.tools.PermissionPanel
 import com.capsopasme.toolbox.tools.ProtractorTool
@@ -53,6 +65,9 @@ import com.capsopasme.toolbox.tools.RandomTool
 import com.capsopasme.toolbox.tools.ResultSheet
 import com.capsopasme.toolbox.tools.RulerTool
 import com.capsopasme.toolbox.tools.SpeakerTool
+import com.capsopasme.toolbox.tools.SpeedTool
+import com.capsopasme.toolbox.tools.TripStore
+import com.capsopasme.toolbox.tools.TunerScreen
 import com.capsopasme.toolbox.tools.TimeTool
 import com.capsopasme.toolbox.tools.UnitTool
 import com.capsopasme.toolbox.tools.ZhTool
@@ -70,6 +85,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowSensor
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * 在小米 13 的屏幕参数（1080×2400，约 411×914 dp，420 dpi）上逐屏渲染，检查所有文字：
@@ -541,6 +558,257 @@ class LayoutTest {
         typeInto(1, "2026-02-30")
         waitForText("认不出这个时间")
         audit("时间戳·错误")
+        finish()
+    }
+
+    // ───────── 调音器 / 分贝仪 ─────────
+
+    /** 合成信号代替麦克风：start 时一次性送出若干块。 */
+    private class FakeMic(
+        private val frequency: Double,
+        private val amplitude: Double,
+        private val block: Int,
+        private val blocks: Int = 24,
+    ) : MicSource {
+        override val sampleRate = 48_000
+        override val unprocessed = true
+
+        override fun start(onBlock: (FloatArray, Int) -> Unit, onError: () -> Unit): Boolean {
+            val buf = FloatArray(block)
+            var n = 0
+            repeat(blocks) {
+                for (i in 0 until block) buf[i] = (amplitude * sin(2 * PI * frequency * n++ / sampleRate)).toFloat()
+                onBlock(buf, block)
+            }
+            return true
+        }
+
+        override fun stop() = Unit
+    }
+
+    private fun grant(vararg permissions: String) {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(*permissions)
+    }
+
+    private fun checkTuner() {
+        grant(Manifest.permission.RECORD_AUDIO)
+        host({ it.putInt("tuner_instrument", 1) }) { TunerScreen({}, FakeMic(110.0, 0.2, 4096)) }
+        waitForText("音准")
+        waitForText("110.0 Hz")
+        audit("调音器·吉他 A2")
+        rule.onNodeWithText("E2").performClick()
+        waitForText("偏高")
+        audit("调音器·锁定 E 弦")
+        finish()
+    }
+
+    @Test
+    fun tuner() = checkTuner()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun tunerNarrow() = checkTuner()
+
+    @Test
+    fun tunerChromaticSilent() {
+        grant(Manifest.permission.RECORD_AUDIO)
+        host { TunerScreen({}, FakeMic(0.0, 0.0, 4096)) }
+        waitForText("收不到声音")
+        audit("调音器·无声")
+        finish()
+    }
+
+    @Test
+    fun tunerNeedsPermission() {
+        host { TunerScreen({}, FakeMic(440.0, 0.2, 4096)) }
+        waitForText("需要麦克风权限")
+        audit("调音器·未授权")
+        finish()
+    }
+
+    private fun checkMeter(amplitude: Double, expect: String, screen: String) {
+        grant(Manifest.permission.RECORD_AUDIO)
+        host { MeterScreen({}, FakeMic(1000.0, amplitude, 4800)) }
+        waitForText(expect)
+        audit(screen)
+        finish()
+    }
+
+    // CDD：未处理录音源上 1 kHz、94 dB SPL 对应 -36 dBFS
+    @Test
+    fun meter() = checkMeter(0.022413, "94.0", "分贝仪")
+
+    @Test
+    fun meterLoud() = checkMeter(0.5, "戴耳塞", "分贝仪·超过 85")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun meterLoudNarrow() = checkMeter(0.5, "戴耳塞", "分贝仪·超过 85（窄屏）")
+
+    // ───────── 速度表 ─────────
+
+    private fun gpsFeature() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LOCATION_GPS, true)
+        shadowOf(app.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+    }
+
+    private fun gps(second: Int, lat: Double, speedMs: Float) {
+        rule.runOnIdle {
+            val lm = RuntimeEnvironment.getApplication().getSystemService(LocationManager::class.java)
+            val loc = Location(LocationManager.GPS_PROVIDER).apply {
+                latitude = lat
+                longitude = 120.0
+                accuracy = 4f
+                speed = speedMs
+                bearing = 45f
+                time = 1_000L * second
+                elapsedRealtimeNanos = 1_000_000_000L * second
+            }
+            shadowOf(lm).simulateLocation(loc)
+        }
+        rule.waitForIdle()
+    }
+
+    private fun checkSpeed() {
+        gpsFeature()
+        grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        TripStore.trip.reset()
+        TripStore.trip.pause()
+        try {
+            host { SpeedTool {} }
+            waitForText("正在定位")
+            audit("速度表·定位中")
+            for (s in 1..5) gps(s, 30.0 + s * 0.0003, 33.4f)
+            waitForText("朝东北")
+            waitForText("120.2")
+            audit("速度表·行驶中")
+            finish()
+        } finally {
+            TripStore.trip.reset()
+            TripStore.trip.pause()
+        }
+    }
+
+    @Test
+    fun speed() = checkSpeed()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun speedNarrow() = checkSpeed()
+
+    @Test
+    fun speedNeedsPreciseLocation() {
+        gpsFeature()
+        grant(Manifest.permission.ACCESS_COARSE_LOCATION)
+        host { SpeedTool {} }
+        waitForText("精确位置")
+        audit("速度表·只给了大致位置")
+        finish()
+    }
+
+    // ───────── 单位圆 ─────────
+
+    private fun checkCircle() {
+        host { CircleTool {} }
+        audit("单位圆·30°")
+        rule.onNodeWithText("+15°").performClick()
+        waitForText("45°")
+        rule.onNodeWithText("+15°").performClick()
+        rule.onNodeWithText("+15°").performClick()
+        waitForText("(√6+√2)/4")
+        audit("单位圆·75°")
+        rule.onNodeWithText("+15°").performClick()
+        waitForText("无定义")
+        audit("单位圆·90°")
+        rule.onNodeWithText("+1°").performClick()
+        waitForText("第二象限")
+        audit("单位圆·91°")
+        rule.onNodeWithText("tan 曲线").performClick()
+        rule.waitForIdle()
+        audit("单位圆·正切曲线")
+        finish()
+    }
+
+    @Test
+    fun circle() = checkCircle()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun circleNarrow() = checkCircle()
+
+    // ───────── NFC ─────────
+
+    private val sampleTag = TagInfo(
+        uid = "04:A2:3B:9C:11:5E:80",
+        type = "NFC Forum Type 2（如 NTAG）",
+        records = listOf(
+            NfcContent.Text("你好，这是一张写了文字的标签。", "zh"),
+            NfcContent.Link("http://www.bank.com@evil.example/login"),
+            NfcContent.Wifi("客厅的无线网络", "password123", false),
+            NfcContent.App("com.example.a.very.long.package.name"),
+            NfcContent.Mime("text/vcard", 20, "BEGIN:VCARD"),
+            NfcContent.Unknown("example.com:custom", 12),
+        ),
+        hasNdef = true,
+        formatable = false,
+        capacity = 492,
+        used = 210,
+        writable = true,
+        techs = listOf("NFC-A（ISO 14443-3A）", "MIFARE Ultralight", "NDEF"),
+        details = listOf("ATQA" to "00 44", "SAK" to "00"),
+    )
+
+    private fun checkNfc() {
+        val state = NfcState()
+        var tab by mutableStateOf(0)
+        var enabled by mutableStateOf(true)
+        host { NfcScreen({}, state, available = true, enabled = enabled, tab = tab, onTab = { tab = it }) }
+        audit("NFC·等待标签")
+        rule.runOnIdle { state.info = sampleTag }
+        waitForText("标签信息")
+        audit("NFC·读取结果")
+        rule.onNodeWithText("写入").performClick()
+        waitForText("文本内容")
+        audit("NFC·写文本")
+        typeInto(0, "hello")
+        waitForText("占用")
+        rule.onNodeWithText("写入标签").performScrollTo().performClick()
+        waitForText("取消")
+        audit("NFC·等待写入")
+        rule.onNodeWithText("取消").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("网址").performClick()
+        typeInto(0, "example.com")
+        waitForText("将写入")
+        audit("NFC·写网址")
+        rule.onAllNodes(hasText("Wi", substring = true))[0].performClick()
+        typeInto(0, "MyHomeNetwork")
+        typeInto(1, "password123")
+        waitForText("占用")
+        audit("NFC·写 Wi‑Fi")
+        rule.onNodeWithText("清空").performClick()
+        waitForText("清空标签")
+        rule.runOnIdle { state.outcome = Outcome(false, "这是未格式化的 MIFARE Classic（常见于门禁卡、饭卡），为避免改坏卡片，不做写入") }
+        audit("NFC·清空与错误提示")
+        rule.runOnIdle { enabled = false }
+        waitForText("NFC 已关闭")
+        audit("NFC·已关闭")
+        finish()
+    }
+
+    @Test
+    fun nfc() = checkNfc()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun nfcNarrow() = checkNfc()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w393dp-h873dp-440dpi")
+    fun homeNarrow() {
+        host { HomeScreen(scroll = rememberScrollState(), playIntro = false, onIntroDone = {}, onOpen = {}) }
+        audit("首页（窄屏）")
         finish()
     }
 }

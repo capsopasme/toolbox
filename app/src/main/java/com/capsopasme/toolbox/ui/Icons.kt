@@ -23,6 +23,7 @@ enum class Ic {
     Back, Copy, Share, Swap, Eye, EyeOff, Torch, Image, Check, Close, Reset, Tune, Plus, Minus,
     Link, File, Paste, Save, Wifi, Trash, Warning, Flip, Undo,
     Magnet, Sun, Rain, Speaker, Key, Clock, Play, Pause, Stop,
+    Gauge, Nfc, Fork, Bars, UnitCircle, Mic, Pin,
 }
 
 private const val SW = 1.8f
@@ -324,5 +325,61 @@ private fun DrawScope.drawIc(kind: Ic, c: Color) {
         Ic.Play -> drawPath(Path().apply { moveTo(8f, 5f); lineTo(19f, 12f); lineTo(8f, 19f); close() }, c)
         Ic.Pause -> line(c, 3.2f) { moveTo(9f, 6f); lineTo(9f, 18f); moveTo(15f, 6f); lineTo(15f, 18f) }
         Ic.Stop -> drawPath(Path().apply { rrect(6.5f, 6.5f, 17.5f, 17.5f, 2.2f) }, c)
+        Ic.Gauge -> {
+            // 速度表盘：上半圈加两端下沿，指针指向右上
+            line(c) {
+                arcTo(Rect(Offset(12f, 13f), 9f), 150f, 240f, true)
+                moveTo(12f, 13f); lineTo(16.2f, 8.8f)
+                moveTo(12f, 6.4f); lineTo(12f, 7.4f)
+                moveTo(5.4f, 13f); lineTo(6.4f, 13f)
+                moveTo(17.6f, 13f); lineTo(18.6f, 13f)
+            }
+            dot(c, 12f, 13f, 1.7f)
+        }
+        Ic.Nfc -> line(c) {
+            // 感应波纹
+            rrect(3f, 3f, 21f, 21f, 4.5f)
+            moveTo(8f, 10f); quadraticTo(9.2f, 12f, 8f, 14f)
+            moveTo(11f, 8.6f); quadraticTo(13.2f, 12f, 11f, 15.4f)
+            moveTo(14.2f, 7.2f); quadraticTo(17.4f, 12f, 14.2f, 16.8f)
+        }
+        Ic.Fork -> line(c) {
+            // 音叉
+            moveTo(8.5f, 3f); lineTo(8.5f, 10.5f)
+            arcTo(Rect(Offset(12f, 10.5f), 3.5f), 180f, -180f, false)
+            lineTo(15.5f, 3f)
+            moveTo(12f, 14f); lineTo(12f, 21f)
+        }
+        Ic.Bars -> line(c) {
+            moveTo(4f, 10f); lineTo(4f, 14f)
+            moveTo(8f, 7f); lineTo(8f, 17f)
+            moveTo(12f, 3.5f); lineTo(12f, 20.5f)
+            moveTo(16f, 8f); lineTo(16f, 16f)
+            moveTo(20f, 10.5f); lineTo(20f, 13.5f)
+        }
+        Ic.UnitCircle -> {
+            line(c) { circle(12f, 12f, 8.2f) }
+            line(c, 1.2f) {
+                moveTo(2f, 12f); lineTo(22f, 12f)
+                moveTo(12f, 2f); lineTo(12f, 22f)
+            }
+            line(c) { moveTo(12f, 12f); lineTo(17.8f, 6.2f); lineTo(17.8f, 12f) }
+            dot(c, 17.8f, 6.2f, 1.7f)
+        }
+        Ic.Mic -> line(c) {
+            rrect(9f, 3f, 15f, 14f, 3f)
+            moveTo(5.8f, 11f)
+            arcTo(Rect(Offset(12f, 11f), 6.2f), 180f, -180f, false)
+            moveTo(12f, 17.2f); lineTo(12f, 21f)
+        }
+        Ic.Pin -> line(c) {
+            moveTo(12f, 21f)
+            cubicTo(7f, 15.8f, 5f, 12.8f, 5f, 9.8f)
+            cubicTo(5f, 6f, 8.1f, 3f, 12f, 3f)
+            cubicTo(15.9f, 3f, 19f, 6f, 19f, 9.8f)
+            cubicTo(19f, 12.8f, 17f, 15.8f, 12f, 21f)
+            close()
+            circle(12f, 9.8f, 2.4f)
+        }
     }
 }

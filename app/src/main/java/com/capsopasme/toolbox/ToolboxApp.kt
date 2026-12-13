@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.data.Prefs
+import com.capsopasme.toolbox.tools.CircleTool
 import com.capsopasme.toolbox.tools.CompassTool
 import com.capsopasme.toolbox.tools.CryptoTool
 import com.capsopasme.toolbox.tools.DiceTool
@@ -74,6 +75,8 @@ import com.capsopasme.toolbox.tools.HashTool
 import com.capsopasme.toolbox.tools.LevelTool
 import com.capsopasme.toolbox.tools.LightTool
 import com.capsopasme.toolbox.tools.MetalTool
+import com.capsopasme.toolbox.tools.MeterTool
+import com.capsopasme.toolbox.tools.NfcTool
 import com.capsopasme.toolbox.tools.PasswordTool
 import com.capsopasme.toolbox.tools.ProtractorTool
 import com.capsopasme.toolbox.tools.QrGenTool
@@ -82,7 +85,9 @@ import com.capsopasme.toolbox.tools.RandomTool
 import com.capsopasme.toolbox.tools.RulerTool
 import com.capsopasme.toolbox.tools.ScanTool
 import com.capsopasme.toolbox.tools.SpeakerTool
+import com.capsopasme.toolbox.tools.SpeedTool
 import com.capsopasme.toolbox.tools.TimeTool
+import com.capsopasme.toolbox.tools.TunerTool
 import com.capsopasme.toolbox.tools.UnitTool
 import com.capsopasme.toolbox.tools.ZhTool
 import com.capsopasme.toolbox.ui.AppIcon
@@ -271,6 +276,11 @@ private fun ToolHost(tool: Tool, onBack: () -> Unit) {
         Tool.Dice -> DiceTool(onBack)
         Tool.Random -> RandomTool(onBack)
         Tool.Unit -> UnitTool(onBack)
+        Tool.Speed -> SpeedTool(onBack)
+        Tool.Nfc -> NfcTool(onBack)
+        Tool.Tuner -> TunerTool(onBack)
+        Tool.Meter -> MeterTool(onBack)
+        Tool.Circle -> CircleTool(onBack)
     }
 }
 
@@ -354,7 +364,7 @@ private fun HomeHeader(scroll: ScrollState, playIntro: Boolean) {
         Spacer(Modifier.height(18.dp))
         AppText("工具箱", style = T.hero)
         Spacer(Modifier.height(6.dp))
-        AppText("十八件小工具，随手可用", style = T.body, color = pal.textSecondary)
+        AppText("二十三件小工具，随手可用", style = T.body, color = pal.textSecondary)
         Spacer(Modifier.height(24.dp))
         TickStrip(scroll)
     }
