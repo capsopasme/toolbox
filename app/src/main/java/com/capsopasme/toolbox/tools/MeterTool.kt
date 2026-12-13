@@ -109,13 +109,13 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
     var level by remember { mutableStateOf<SoundLevel?>(null) }
     var failed by remember { mutableStateOf(false) }
     var deaf by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var frame by remember { mutableIntStateOf(0) }               // 只用来让曲线重画
     val history = remember { History() }
     val weighted = weighting == 0
     // 统计对象跨暂停保留；换计权方式时重新开始
     val meter = remember(weighted) { LevelMeter(mic.sampleRate, weighted) }
-    val offset = if (mic.unprocessed) Loudness.OFFSET_UNPROCESSED else Loudness.OFFSET_RECOGNITION
 
     val active = granted && resumed && !paused
     DisposableEffect(active, attempt, meter) {
@@ -130,11 +130,15 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
                     // 整块全零说明系统没给声音（麦克风被关掉等），不计入统计
                     val empty = buf.all { it == 0f }
                     zeros = if (empty) zeros + 1 else 0
+                    // 换算基准跟着实际录音源走
+                    val offset = if (mic.unprocessed) Loudness.OFFSET_UNPROCESSED else Loudness.OFFSET_RECOGNITION
                     val reading = if (empty) null else meter.push(buf, n, offset)
-                    val silent = zeros >= 10
+                    val silent = zeros >= 35               // 3.5 秒，留出换录音源的时间
+                    val mutedNow = mic.mutedBySystem
                     main.post {
                         if (alive) {
                             deaf = silent
+                            muted = mutedNow
                             if (reading != null) {
                                 level = reading
                                 history.add(reading.fast.toFloat())
@@ -150,6 +154,7 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
         onDispose {
             alive = false
             mic.stop()
+            deaf = false
         }
     }
     // 换计权方式后旧读数不再可比
@@ -186,7 +191,7 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
                 AppText(
                     when {
                         failed -> "打不开麦克风，可能被其他应用占用"
-                        deaf -> "收不到声音，请检查系统的麦克风开关"
+                        deaf -> "收不到声音"
                         level?.clipped == true -> "声音超出麦克风量程，读数偏低"
                         now != null -> Loudness.describe(now)
                         paused -> "已暂停"
@@ -196,6 +201,7 @@ internal fun MeterScreen(onBack: () -> Unit, mic: MicSource) {
                     color = if (failed || deaf || level?.clipped == true || (now != null && now >= 85)) pal.danger else pal.accent,
                     textAlign = TextAlign.Center,
                 )
+                if (deaf && !failed) DeafHint(muted)
                 if (failed) {
                     Spacer(Modifier.height(10.dp))
                     Pill("重试", { attempt++ }, icon = Ic.Reset)

@@ -94,6 +94,7 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
     var freq by remember { mutableStateOf<Double?>(null) }
     var failed by remember { mutableStateOf(false) }
     var deaf by remember { mutableStateOf(false) }          // 麦克风给的全是零
+    var muted by remember { mutableStateOf(false) }         // 系统明确说静音了本应用
     var attempt by remember { mutableIntStateOf(0) }
     var idle by remember { mutableStateOf(false) }
 
@@ -111,11 +112,13 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
                     val reading = if (n >= WINDOW) detector.detect(buf) else null
                     val shown = smoother.push(reading?.freq, SystemClock.elapsedRealtime())
                     zeros = if (buf.all { it == 0f }) zeros + 1 else 0
-                    val silent = zeros >= 20
+                    val silent = zeros >= 40               // 约 3.4 秒，留出换录音源的时间
+                    val mutedNow = mic.mutedBySystem
                     main.post {
                         if (alive) {
                             freq = shown
                             deaf = silent
+                            muted = mutedNow
                         }
                     }
                 },
@@ -235,7 +238,7 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
                 AppText(
                     when {
                         failed -> "打不开麦克风，可能被其他应用占用"
-                        deaf -> "收不到声音，请检查系统的麦克风开关"
+                        deaf -> "收不到声音"
                         match == null -> "请弹奏或发出一个长音"
                         inTune -> "音准 · $offText"
                         cents < 0 -> "偏低 · $offText"
@@ -245,6 +248,7 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
                     color = if (failed || deaf) pal.danger else tone,
                     textAlign = TextAlign.Center,
                 )
+                if (deaf && !failed) DeafHint(muted)
                 if (failed) {
                     Spacer(Modifier.height(10.dp))
                     Pill("重试", { attempt++ }, icon = Ic.Reset)

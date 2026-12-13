@@ -569,6 +569,7 @@ class LayoutTest {
         private val amplitude: Double,
         private val block: Int,
         private val blocks: Int = 24,
+        override val mutedBySystem: Boolean = false,
     ) : MicSource {
         override val sampleRate = 48_000
         override val unprocessed = true
@@ -612,9 +613,27 @@ class LayoutTest {
     @Test
     fun tunerChromaticSilent() {
         grant(Manifest.permission.RECORD_AUDIO)
-        host { TunerScreen({}, FakeMic(0.0, 0.0, 4096)) }
+        host { TunerScreen({}, FakeMic(0.0, 0.0, 4096, blocks = 48)) }
         waitForText("收不到声音")
         audit("调音器·无声")
+        finish()
+    }
+
+    @Test
+    fun meterSilent() {
+        grant(Manifest.permission.RECORD_AUDIO)
+        host { MeterScreen({}, FakeMic(0.0, 0.0, 4800, blocks = 40)) }
+        waitForText("麦克风送来的全是静音")
+        audit("分贝仪·收不到声音")
+        finish()
+    }
+
+    @Test
+    fun meterMutedBySystem() {
+        grant(Manifest.permission.RECORD_AUDIO)
+        host { MeterScreen({}, FakeMic(0.0, 0.0, 4800, blocks = 40, mutedBySystem = true)) }
+        waitForText("系统暂时把本应用静音了")
+        audit("分贝仪·被系统静音")
         finish()
     }
 

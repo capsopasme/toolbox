@@ -127,3 +127,19 @@ internal fun AccessPanel(access: Access, icon: Ic, title: String, message: Strin
         onSecondary = access.request,
     )
 }
+
+/** 麦克风只给静音时的说明（调音器、分贝仪共用）。 */
+@Composable
+internal fun DeafHint(mutedBySystem: Boolean) {
+    AppText(
+        if (mutedBySystem) {
+            "系统暂时把本应用静音了，\n可能有别的应用正占着麦克风。"
+        } else {
+            "麦克风送来的全是静音。\n请检查系统麦克风开关和麦克风切断工具。"
+        },
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        T.caption,
+        LocalPalette.current.textSecondary,
+        textAlign = TextAlign.Center,
+    )
+}
