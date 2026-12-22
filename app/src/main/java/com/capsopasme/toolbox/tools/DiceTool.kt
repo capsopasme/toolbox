@@ -1,5 +1,15 @@
 package com.capsopasme.toolbox.tools
 
+import android.os.Build
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.capsopasme.toolbox.core.CoinPose
+import com.capsopasme.toolbox.core.CoinToss
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -52,7 +62,6 @@ import com.capsopasme.toolbox.ui.RollingText
 import com.capsopasme.toolbox.ui.Segmented
 import com.capsopasme.toolbox.ui.T
 import com.capsopasme.toolbox.ui.ToolScaffold
-import com.capsopasme.toolbox.ui.pressable
 import com.capsopasme.toolbox.ui.rememberHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,82 +95,61 @@ private fun CoinPane() {
     var flipping by remember { mutableStateOf(false) }
     var last by rememberSaveable { mutableIntStateOf(-1) }           // -1 还没抛过，0 反，1 正
 
-    // 累计旋转角度（度）。正面朝上对应 360 的整数倍，反面对应 180 + 360k。
-    val rot = remember { Animatable(if (faceUp) 0f else 180f) }
-    val lift = remember { Animatable(0f) }
+    var toss by remember { mutableStateOf<CoinToss?>(null) }
+    var clock by remember { mutableFloatStateOf(0f) }               // 这一抛过去了多少秒；只在绘制时读，不触发重组
+    // 着色器要 Android 13；更老的系统或个别驱动不支持时退回平面硬币
+    var solid by remember { mutableStateOf(Build.VERSION.SDK_INT >= 33) }
 
     fun flip() {
         if (flipping) return
         flipping = true
-        val nextHeads = Rng.coin()
+        val next = Rng.coin()
+        val t = CoinToss(faceUp, next, spins = 4 + Rng.nextInt(2), apex = 1.25f + Rng.nextInt(20) / 100f)
+        clock = 0f
+        toss = t
         scope.launch {
             haptics.tick()
-            // 先把累计角度归到一圈以内，抛再多次也不会因为浮点精度丢失而停歪
-            val cur = ((rot.value % 360f) + 360f) % 360f
-            rot.snapTo(cur)
-            val turns = 4 + Rng.nextInt(3)                          // 4~6 圈
-            var target = (Math.floor((cur / 360f).toDouble()).toFloat() + turns) * 360f
-            if (!nextHeads) target += 180f
-            launch {
-                lift.snapTo(0f)
-                lift.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
+            var landed = false
+            var bounced = false
+            val start = withFrameNanos { it }
+            while (clock < CoinToss.TOTAL) {
+                clock = withFrameNanos { (it - start) / 1e9f }
+                if (!landed && clock >= CoinToss.FLIGHT) {
+                    landed = true
+                    haptics.thud()
+                }
+                if (!bounced && clock >= CoinToss.FLIGHT + CoinToss.SETTLE * CoinToss.HOP) {
+                    bounced = true
+                    haptics.tick()
+                }
             }
-            rot.animateTo(target, tween(1100, easing = FastOutSlowInEasing))
-            faceUp = nextHeads
-            last = if (nextHeads) 1 else 0
-            if (nextHeads) heads++ else tails++
-            lift.snapTo(0f)
-            haptics.thud()
+            faceUp = next
+            last = if (next) 1 else 0
+            if (next) heads++ else tails++
+            toss = null
             flipping = false
         }
     }
 
-    Box(Modifier.fillMaxWidth().height(290.dp), contentAlignment = Alignment.Center) {
-        // 地面投影：硬币抛起时变小、变淡，落下时恢复
-        Canvas(
+    val touch = Modifier
+        .semantics { contentDescription = if (faceUp) "硬币，正面朝上，点按抛出" else "硬币，反面朝上，点按抛出" }
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { flip() }
+    if (solid && Build.VERSION.SDK_INT >= 33) {
+        // 画面左右出血到屏幕边，桌面的光影不会被页边距切断
+        Coin3D(
+            toss, faceUp, { clock }, onUnsupported = { solid = false },
             Modifier
-                .offset(y = 116.dp)
-                .size(width = 150.dp, height = 26.dp)
-                .graphicsLayer {
-                    val p = sin(PI * lift.value).toFloat()
-                    scaleX = 1f - 0.42f * p
-                    scaleY = 1f - 0.42f * p
-                    alpha = 1f - 0.65f * p
-                },
-        ) {
-            drawOval(
-                Brush.radialGradient(
-                    listOf(Color.Black.copy(alpha = if (pal.dark) 0.55f else 0.20f), Color.Transparent),
-                    center = Offset(size.width / 2f, size.height / 2f),
-                    radius = size.width / 2f,
-                ),
-            )
-        }
-        // 硬币
-        Box(
-            Modifier
-                .size(COIN_SIZE)
-                .graphicsLayer {
-                    val p = lift.value
-                    translationY = -sin(PI * p).toFloat() * 70.dp.toPx()
-                    val s = 1f + 0.12f * sin(PI * p).toFloat()
-                    scaleX = s
-                    scaleY = s
-                    rotationX = rot.value
-                    cameraDistance = 14f * density
+                .layout { measurable, constraints ->
+                    val bleed = 20.dp.roundToPx()
+                    val w = constraints.maxWidth + bleed * 2
+                    val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
                 }
-                .pressable(pressedScale = 0.97f, onClick = { flip() }),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 只在翻过侧棱、朝向改变时重组币面
-            val front by remember {
-                derivedStateOf {
-                    val a = ((rot.value % 360f) + 360f) % 360f
-                    a < 90f || a > 270f
-                }
-            }
-            CoinFace(front = front, modifier = Modifier.graphicsLayer { rotationX = if (front) 0f else 180f })
-        }
+                .height(330.dp)
+                .then(touch),
+        )
+    } else {
+        FlatCoin(toss, faceUp, { clock }, touch)
     }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -180,6 +168,24 @@ private fun CoinPane() {
             FlatButton("清零", { heads = 0; tails = 0; last = -1; haptics.click() }, Modifier.weight(1f), primary = false, icon = Ic.Reset, enabled = !flipping && (heads + tails > 0))
             FlatButton("抛硬币", { flip() }, Modifier.weight(2f), icon = Ic.Dice, enabled = !flipping)
         }
+    }
+}
+
+/** 平面硬币（后备）：同一套运动，只取高度和翻转角。 */
+@Composable
+private fun FlatCoin(toss: CoinToss?, heads: Boolean, seconds: () -> Float, touch: Modifier) {
+    val pose = remember { CoinPose() }
+    fun update() = if (toss != null) toss.pose(seconds(), pose) else CoinToss.rest(heads, pose)
+    val front by remember(toss, heads) { derivedStateOf { update(); pose.n[2] >= 0f } }
+    Box(Modifier.fillMaxWidth().height(290.dp).then(touch), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(COIN_SIZE).graphicsLayer {
+                update()
+                translationY = -(pose.z - CoinToss.HALF) * 48.dp.toPx()
+                scaleY = abs(pose.n[2]).coerceAtLeast(0.03f)
+            },
+            contentAlignment = Alignment.Center,
+        ) { CoinFace(front, Modifier) }
     }
 }
 

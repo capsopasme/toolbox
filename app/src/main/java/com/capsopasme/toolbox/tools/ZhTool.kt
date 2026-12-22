@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.capsopasme.toolbox.core.ZhRegion
 import com.capsopasme.toolbox.data.rememberIntPref
 import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.data.ZhEngine
@@ -54,13 +56,16 @@ fun ZhTool(onBack: () -> Unit) {
     val haptics = rememberHaptics()
 
     var mode by rememberIntPref("zh_mode", 0)       // 0 简→繁，1 繁→简
+    var regionIndex by rememberIntPref("zh_region", 0)
     var vocab by rememberBoolPref("zh_vocab", false)
+    val region = ZhRegion.entries.getOrElse(regionIndex) { ZhRegion.Taiwan }
+    val hasVocab = region != ZhRegion.OpenCc
     var input by rememberSaveable { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
 
     // 输入停顿 120ms 后在后台线程转换；新的输入会取消上一次未完成的转换。
-    LaunchedEffect(input, mode, vocab) {
+    LaunchedEffect(input, mode, region, vocab) {
         if (input.isEmpty()) {
             output = ""
             failed = false
@@ -70,27 +75,39 @@ fun ZhTool(onBack: () -> Unit) {
         val r = withContext(Dispatchers.Default) {
             runCatching {
                 val z = ZhEngine.get(ctx)
-                if (mode == 0) z.s2t(input, vocab) else z.t2s(input, vocab)
+                if (mode == 0) z.toTraditional(input, region, vocab) else z.toSimplified(input, region, vocab)
             }
         }
         failed = r.isFailure
         output = r.getOrDefault("")
     }
 
+    // 词典约 1 MB，离开页面就不留在内存里
+    DisposableEffect(Unit) { onDispose { ZhEngine.release() } }
+
     ToolScaffold("简繁转换", onBack) {
         Spacer(Modifier.height(4.dp))
         Segmented(listOf("简体 → 繁体", "繁体 → 简体"), mode, { mode = it; haptics.tick() })
+        Spacer(Modifier.height(10.dp))
+        Segmented(ZhRegion.entries.map { it.label }, region.ordinal, { regionIndex = it; haptics.tick() })
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                AppText(if (mode == 0) "使用台湾常用词汇" else "识别台湾常用词汇", style = T.body)
-                AppText(
-                    if (mode == 0) "如 软件→軟體、内存→記憶體" else "如 軟體→软件、記憶體→内存",
-                    style = T.caption,
-                    color = pal.textSecondary,
-                )
+        if (hasVocab) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    AppText("转换地区用词", style = T.body)
+                    AppText(
+                        when (region) {
+                            ZhRegion.HongKong -> if (mode == 0) "如 鼠标→滑鼠、摩托车→電單車" else "如 滑鼠→鼠标、電單車→摩托车"
+                            else -> if (mode == 0) "如 软件→軟體、内存→記憶體" else "如 軟體→软件、記憶體→内存"
+                        },
+                        style = T.caption,
+                        color = pal.textSecondary,
+                    )
+                }
+                Toggle(vocab, { vocab = it; haptics.tick() })
             }
-            Toggle(vocab, { vocab = it; haptics.tick() })
+        } else {
+            AppText("OpenCC 自己的字形标准，会用“爲、裏、牀”等字，适合学术整理。", style = T.caption, color = pal.textSecondary)
         }
 
         Spacer(Modifier.height(18.dp))

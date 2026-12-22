@@ -1,6 +1,7 @@
 package com.capsopasme.toolbox.tools
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -40,6 +41,7 @@ import androidx.core.content.ContextCompat
 import com.capsopasme.toolbox.audio.RainPlayer
 import com.capsopasme.toolbox.audio.RainService
 import com.capsopasme.toolbox.core.RainKind
+import com.capsopasme.toolbox.data.Prefs
 import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.data.rememberIntPref
 import com.capsopasme.toolbox.ui.AppIcon
@@ -59,6 +61,13 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val TIMERS = intArrayOf(0, 15, 30, 60, 90)
+
+/** 按上次选的声音、定时和音量播放（快捷标签用）。 */
+internal fun playLastSound(ctx: Context, prefs: Prefs) {
+    val kind = RainKind.entries.getOrElse(prefs.getInt("rain_kind", RainKind.Rain.ordinal)) { RainKind.Rain }
+    val minutes = TIMERS[prefs.getInt("rain_timer", 0).coerceIn(0, TIMERS.lastIndex)]
+    RainPlayer.play(ctx, kind, minutes, prefs.getInt("rain_volume", 80) / 100f)
+}
 
 /** 剩余时间：不足一小时显示 分:秒。 */
 internal fun formatRemaining(ms: Long): String {
@@ -121,7 +130,7 @@ fun RainTool(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("雨声", onBack) {
+    ToolScaffold("雨声与噪声", onBack) {
         for (row in RainKind.entries.chunked(2)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (k in row) {
@@ -161,7 +170,7 @@ fun RainTool(onBack: () -> Unit) {
             AppText(
                 when (status) {
                     RainPlayer.Status.Stopped -> "点按播放"
-                    RainPlayer.Status.Preparing -> "正在生成雨声…"
+                    RainPlayer.Status.Preparing -> "正在合成…"
                     RainPlayer.Status.Playing -> when {
                         RainPlayer.fading -> "定时结束，正在淡出"
                         endAt != 0L -> "${formatRemaining(endAt - now)} 后停止"
@@ -217,7 +226,7 @@ fun RainTool(onBack: () -> Unit) {
 
         Spacer(Modifier.height(16.dp))
         AppText(
-            "雨声由手机现场合成、无缝循环，不带音频文件，也不往存储里写东西。熄屏后继续播放；若被系统中途停掉，把本应用的省电策略设为“无限制”。",
+            "声音由手机现场合成、无缝循环，不带音频文件，也不往存储里写东西。棕噪声以低频为主，手机喇叭放不出多少，戴耳机或接音箱效果才完整。熄屏后继续播放；若被系统中途停掉，把本应用的省电策略设为“无限制”。",
             style = T.caption,
             color = pal.textTertiary,
         )

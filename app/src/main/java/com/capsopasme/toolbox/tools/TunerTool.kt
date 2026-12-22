@@ -257,8 +257,8 @@ internal fun TunerScreen(onBack: () -> Unit, mic: MicSource) {
         }
         if (RainPlayer.status == RainPlayer.Status.Playing) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppText("雨声正在播放，会干扰识别", Modifier.weight(1f), T.caption, pal.danger)
-                Pill("暂停雨声", { RainPlayer.pause(ctx) })
+                AppText("声音正在播放，会干扰识别", Modifier.weight(1f), T.caption, pal.danger)
+                Pill("暂停播放", { RainPlayer.pause(ctx) })
             }
         }
         if (instrument.strings.isNotEmpty()) {

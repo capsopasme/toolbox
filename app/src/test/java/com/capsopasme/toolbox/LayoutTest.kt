@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.audio.MicSource
 import com.capsopasme.toolbox.audio.RainPlayer
 import com.capsopasme.toolbox.core.NfcContent
+import com.capsopasme.toolbox.core.TransitCard
+import com.capsopasme.toolbox.core.TransitTrip
 import com.capsopasme.toolbox.data.TagInfo
 import com.capsopasme.toolbox.core.HashAlgo
 import com.capsopasme.toolbox.core.Links
@@ -731,21 +734,30 @@ class LayoutTest {
     private fun checkCircle() {
         host { CircleTool {} }
         audit("单位圆·30°")
-        rule.onNodeWithText("+15°").performClick()
+        fun plus(by: String) = rule.onNodeWithContentDescription("增加 $by").performClick()
+        plus("15 度")
         waitForText("45°")
-        rule.onNodeWithText("+15°").performClick()
-        rule.onNodeWithText("+15°").performClick()
+        plus("15 度")
+        plus("15 度")
         waitForText("(√6+√2)/4")
         audit("单位圆·75°")
-        rule.onNodeWithText("+15°").performClick()
+        plus("15 度")
         waitForText("无定义")
         audit("单位圆·90°")
-        rule.onNodeWithText("+1°").performClick()
+        rule.onNodeWithText("吸附 15°").performClick()
+        plus("1 度")
         waitForText("第二象限")
         audit("单位圆·91°")
-        rule.onNodeWithText("tan 曲线").performClick()
+        rule.onNodeWithText("tan").performClick()
         rule.waitForIdle()
-        audit("单位圆·正切曲线")
+        audit("单位圆·正切")
+        repeat(14) { plus("1 度") }
+        waitForText("−(2+√3)")
+        audit("单位圆·105°")
+        rule.onNodeWithText("吸附 15°").performClick()
+        repeat(17) { rule.onNodeWithContentDescription("减少 15 度").performClick() }
+        waitForText("210°")
+        audit("单位圆·210°")
         finish()
     }
 
@@ -766,7 +778,11 @@ class LayoutTest {
             NfcContent.Link("http://www.bank.com@evil.example/login"),
             NfcContent.Wifi("客厅的无线网络", "password123", false),
             NfcContent.App("com.example.a.very.long.package.name"),
-            NfcContent.Mime("text/vcard", 20, "BEGIN:VCARD"),
+            NfcContent.Mime("text/plain", 20, "hello"),
+            NfcContent.Contact("欧阳修文", "+86 138 0013 8000", "someone@example.com", "某某科技有限公司"),
+            NfcContent.Shortcut("Rain", true),
+            NfcContent.Link("geo:39.908722,116.397499?q=39.908722,116.397499(%E5%A4%A9%E5%AE%89%E9%97%A8)"),
+            NfcContent.Link("tel:+8613800138000"),
             NfcContent.Unknown("example.com:custom", 12),
         ),
         hasNdef = true,
@@ -775,7 +791,7 @@ class LayoutTest {
         used = 210,
         writable = true,
         techs = listOf("NFC-A（ISO 14443-3A）", "MIFARE Ultralight", "NDEF"),
-        details = listOf("ATQA" to "00 44", "SAK" to "00"),
+        details = listOf("芯片" to "NTAG215 · 504 字节", "密码保护" to "已启用（写入要密码）", "被读次数" to "128", "ATQA" to "00 44", "SAK" to "00"),
     )
 
     private fun checkNfc() {
@@ -806,13 +822,41 @@ class LayoutTest {
         typeInto(1, "password123")
         waitForText("占用")
         audit("NFC·写 Wi‑Fi")
-        rule.onNodeWithText("清空").performClick()
+        for (kind in listOf("名片", "电话", "位置", "应用", "快捷")) {
+            rule.onAllNodesWithText(kind)[0].performScrollTo().performClick()
+            rule.waitForIdle()
+            audit("NFC·写$kind")
+        }
+        waitForText("占用")
+        rule.onNodeWithText("管理").performScrollTo().performClick()
         waitForText("清空标签")
+        audit("NFC·管理")
+        rule.onNodeWithText("锁定…").performScrollTo().performClick()
+        audit("NFC·确认锁定")
+        rule.onNodeWithText("确定永久锁定").performScrollTo().performClick()
+        waitForText("永远无法")
+        audit("NFC·等待锁定")
+        rule.onNodeWithText("取消").performClick()
         rule.runOnIdle { state.outcome = Outcome(false, "这是未格式化的 MIFARE Classic（常见于门禁卡、饭卡），为避免改坏卡片，不做写入") }
         audit("NFC·清空与错误提示")
         rule.runOnIdle { enabled = false }
         waitForText("NFC 已关闭")
         audit("NFC·已关闭")
+        finish()
+    }
+
+    @Test
+    fun nfcTransitCard() {
+        val state = NfcState()
+        host { NfcScreen({}, state, available = true, enabled = true, tab = 0, onTab = {}) }
+        rule.runOnIdle {
+            state.info = sampleTag.copy(
+                type = "交通联合卡", records = emptyList(), hasNdef = false, capacity = null, used = null, writable = null,
+                transit = TransitCard("交通联合卡", 1_234_56, "5678", "2030-12-31", List(10) { TransitTrip(if (it == 3) 100_00 else -3_60, "2026-12-0${it % 9 + 1} 08:31") }),
+            )
+        }
+        waitForText("最近交易")
+        audit("NFC·公交卡")
         finish()
     }
 

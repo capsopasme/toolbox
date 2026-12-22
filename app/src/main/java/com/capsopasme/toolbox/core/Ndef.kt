@@ -10,6 +10,9 @@ sealed interface NfcContent {
     data class Link(val uri: String) : NfcContent
     data class Wifi(val ssid: String, val password: String, val open: Boolean) : NfcContent
     data class App(val packageName: String) : NfcContent
+    data class Contact(val name: String, val phone: String, val email: String, val org: String) : NfcContent
+    /** 打开本应用某个工具的快捷标签。 */
+    data class Shortcut(val tool: String, val play: Boolean) : NfcContent
     data class Mime(val type: String, val size: Int, val preview: String?) : NfcContent
     data object Empty : NfcContent
     data class Unknown(val type: String, val size: Int) : NfcContent
@@ -67,6 +70,90 @@ object Ndef {
         if (hasScheme) return if (t.length > scheme!!.length && t.substring(scheme.length).any { it != '/' }) t else null
         if (!t.contains('.') || t.startsWith('.') || t.startsWith('/')) return null
         return "https://$t"
+    }
+
+    /** 贴一下就打开指定应用（Android Application Record）。 */
+    fun appRecord(packageName: String) =
+        NdefData(TNF_EXTERNAL, APP_TYPE.toByteArray(Charsets.US_ASCII), packageName.toByteArray(Charsets.UTF_8))
+
+    /** 去掉空格和短横；不像电话号码时返回 null。 */
+    fun phoneUri(input: String): String? {
+        val t = input.filterNot { it == ' ' || it == '-' || it == '（' || it == '）' || it == '(' || it == ')' }
+        val digits = t.removePrefix("+")
+        return if (digits.length in 3..20 && digits.all { it in '0'..'9' || it == '*' || it == '#' }) "tel:$t" else null
+    }
+
+    /** “纬度,经度”加可选的地名 → geo: 链接；坐标不合法时返回 null。 */
+    fun geoUri(input: String, name: String): String? {
+        val parts = input.trim().split(',', '，', ' ', '\t').filter { it.isNotEmpty() }
+        if (parts.size != 2) return null
+        val lat = parts[0].toDoubleOrNull() ?: return null
+        val lng = parts[1].toDoubleOrNull() ?: return null
+        if (!(lat in -90.0..90.0) || !(lng in -180.0..180.0)) return null
+        val at = "${Fmt.fixed(lat, 6)},${Fmt.fixed(lng, 6)}"
+        val label = name.trim()
+        return if (label.isEmpty()) "geo:$at?q=$at" else "geo:$at?q=$at(${java.net.URLEncoder.encode(label, "UTF-8").replace("+", "%20")})"
+    }
+
+    // ---- 名片（vCard 3.0） ----
+
+    private const val APP_TYPE = "android.com:pkg"
+    private const val VCARD_MIME = "text/vcard"
+
+    fun contactRecord(c: NfcContent.Contact): NdefData {
+        fun esc(s: String) = s.trim().replace("\\", "\\\\").replace("\n", " ").replace(",", "\\,").replace(";", "\\;")
+        val card = buildString {
+            append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+            append("N:${esc(c.name)};;;;\r\nFN:${esc(c.name)}\r\n")
+            if (c.phone.isNotBlank()) append("TEL;TYPE=CELL:${esc(c.phone)}\r\n")
+            if (c.email.isNotBlank()) append("EMAIL:${esc(c.email)}\r\n")
+            if (c.org.isNotBlank()) append("ORG:${esc(c.org)}\r\n")
+            append("END:VCARD")
+        }
+        return NdefData(TNF_MIME, VCARD_MIME.toByteArray(Charsets.US_ASCII), card.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun parseContact(p: ByteArray): NfcContent.Contact? {
+        if (p.size > 8192) return null
+        val text = p.toString(Charsets.UTF_8)
+        if (!text.trimStart().startsWith("BEGIN:VCARD", ignoreCase = true)) return null
+        fun plain(s: String) = buildString {
+            var i = 0
+            while (i < s.length) {
+                if (s[i] == '\\' && i + 1 < s.length) i++
+                append(s[i++])
+            }
+        }
+        val found = HashMap<String, String>()
+        // 折行（下一行以空格开头）先接回去
+        for (line in text.replace(Regex("\r?\n[ \t]"), "").lineSequence()) {
+            val colon = line.indexOf(':')
+            if (colon <= 0) continue
+            val key = line.substring(0, colon).substringBefore(';').substringAfter('.').uppercase()
+            val value = line.substring(colon + 1).trim()
+            if (value.isNotEmpty()) found.putIfAbsent(key, if (key == "N") value.replace(";", " ").trim() else plain(value))
+        }
+        val name = found["FN"] ?: found["N"] ?: ""
+        if (name.isEmpty() && "TEL" !in found && "EMAIL" !in found) return null
+        return NfcContent.Contact(name, found["TEL"] ?: "", found["EMAIL"] ?: "", found["ORG"] ?: "")
+    }
+
+    // ---- 工具箱快捷标签 ----
+
+    const val SHORTCUT_SCHEME = "toolbox"
+    private const val SHORTCUT_PREFIX = "$SHORTCUT_SCHEME://open/"
+
+    fun shortcutUri(tool: String, play: Boolean) = SHORTCUT_PREFIX + tool + if (play) "?play=1" else ""
+
+    fun parseShortcut(uri: String?): NfcContent.Shortcut? {
+        if (uri == null || !uri.startsWith(SHORTCUT_PREFIX)) return null
+        val rest = uri.substring(SHORTCUT_PREFIX.length)
+        val tool = rest.substringBefore('?')
+        return if (tool.isNotEmpty() && tool.length <= 32 && tool.all { it in 'a'..'z' || it in 'A'..'Z' }) {
+            NfcContent.Shortcut(tool, rest.substringAfter('?', "") == "play=1")
+        } else {
+            null
+        }
     }
 
     // ---- Wi‑Fi（Wi‑Fi Simple Configuration 凭据） ----
@@ -161,11 +248,13 @@ object Ndef {
             TNF_MIME ->
                 if (type.equals(WSC_MIME, ignoreCase = true)) {
                     parseWifi(p) ?: NfcContent.Unknown(type, p.size)
+                } else if (type.equals(VCARD_MIME, ignoreCase = true) || type.equals("text/x-vcard", ignoreCase = true)) {
+                    parseContact(p) ?: NfcContent.Mime(type, p.size, utf8OrNull(p))
                 } else {
                     NfcContent.Mime(type, p.size, utf8OrNull(p))
                 }
             TNF_EXTERNAL ->
-                if (type == "android.com:pkg") NfcContent.App(p.toString(Charsets.UTF_8))
+                if (type == APP_TYPE) NfcContent.App(p.toString(Charsets.UTF_8))
                 else NfcContent.Unknown(type, p.size)
             else -> NfcContent.Unknown(type, p.size)
         }
@@ -181,10 +270,11 @@ object Ndef {
         return NfcContent.Text(String(p, 1 + langLen, p.size - 1 - langLen, charset), lang)
     }
 
-    private fun parseUri(p: ByteArray): NfcContent.Link? {
+    private fun parseUri(p: ByteArray): NfcContent? {
         if (p.isEmpty()) return null
         val prefix = URI_PREFIXES.getOrElse(p[0].toInt() and 0xFF) { "" }
-        return NfcContent.Link(prefix + String(p, 1, p.size - 1, Charsets.UTF_8))
+        val uri = prefix + String(p, 1, p.size - 1, Charsets.UTF_8)
+        return parseShortcut(uri) ?: NfcContent.Link(uri)
     }
 
     /** 能按 UTF-8 文本显示时返回前 200 个字符。 */

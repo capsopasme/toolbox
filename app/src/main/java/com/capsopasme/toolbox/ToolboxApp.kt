@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.capsopasme.toolbox.audio.RainPlayer
 import com.capsopasme.toolbox.data.LocalPrefs
 import com.capsopasme.toolbox.data.Prefs
 import com.capsopasme.toolbox.tools.CircleTool
@@ -90,6 +91,7 @@ import com.capsopasme.toolbox.tools.TimeTool
 import com.capsopasme.toolbox.tools.TunerTool
 import com.capsopasme.toolbox.tools.UnitTool
 import com.capsopasme.toolbox.tools.ZhTool
+import com.capsopasme.toolbox.tools.playLastSound
 import com.capsopasme.toolbox.ui.AppIcon
 import com.capsopasme.toolbox.ui.AppText
 import com.capsopasme.toolbox.ui.EaseEmphasized
@@ -109,7 +111,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @Composable
-fun ToolboxApp() {
+fun ToolboxApp(request: OpenRequest? = null, onRequestHandled: () -> Unit = {}) {
     val pal = LocalPalette.current
     val ctx = LocalContext.current
     val haptics = rememberHaptics()
@@ -150,6 +152,21 @@ fun ToolboxApp() {
             backProgress.snapTo(0f)
             closing = false
         }
+    }
+
+    // 快捷标签：直接切到那个工具，不播放展开动画；已经在这个工具里就只执行播放
+    LaunchedEffect(request) {
+        val r = request ?: return@LaunchedEffect
+        if (selectedName != r.tool.name || closing) {
+            origin = null
+            closing = false
+            introDone = true
+            selectedName = r.tool.name
+            backProgress.snapTo(0f)
+            reveal.snapTo(1f)
+        }
+        if (r.play && r.tool == Tool.Rain && RainPlayer.status != RainPlayer.Status.Playing) playLastSound(ctx, prefs)
+        onRequestHandled()
     }
 
     // 预测性返回：手势过程中整页跟手缩小，松手提交后收回到原来的色块里。

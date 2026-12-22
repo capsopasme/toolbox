@@ -1,7 +1,11 @@
 package com.capsopasme.toolbox.tools
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -15,9 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,10 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -41,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,42 +48,64 @@ import com.capsopasme.toolbox.core.Fmt
 import com.capsopasme.toolbox.core.UnitCircle
 import com.capsopasme.toolbox.data.rememberBoolPref
 import com.capsopasme.toolbox.data.rememberIntPref
-import com.capsopasme.toolbox.ui.AppCard
 import com.capsopasme.toolbox.ui.AppText
-import com.capsopasme.toolbox.ui.Hue
 import com.capsopasme.toolbox.ui.Ic
+import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.LocalPalette
 import com.capsopasme.toolbox.ui.Pill
-import com.capsopasme.toolbox.ui.Segmented
 import com.capsopasme.toolbox.ui.T
-import com.capsopasme.toolbox.ui.Toggle
 import com.capsopasme.toolbox.ui.ToolScaffold
+import com.capsopasme.toolbox.ui.pressable
 import com.capsopasme.toolbox.ui.rememberHaptics
 import com.capsopasme.toolbox.ui.rememberResumed
 import kotlin.math.roundToInt
 
 private const val PLAY_DEGREES_PER_SECOND = 45f
 
+/** 0 sin，1 cos，2 tan。 */
+private fun valueOf(function: Int, deg: Double): Double? = when (function) {
+    0 -> UnitCircle.sinOf(deg)
+    1 -> UnitCircle.cosOf(deg)
+    else -> UnitCircle.tanOf(deg)
+}
+
+/**
+ * 单位圆。整页只有一支主色，留给当前选中的那个函数；其余都是墨色的深浅。
+ * 点下方的 sin / cos / tan 切换，圆里的线段和底部的曲线一起跟着换。
+ */
 @Composable
 fun CircleTool(onBack: () -> Unit) {
     val pal = LocalPalette.current
     val haptics = rememberHaptics()
     val resumed = rememberResumed()
-    val sinColor = pal.accent
-    val cosColor = remember(pal) { pal.withHue(Hue.Coral).accent }
-    val tanColor = remember(pal) { pal.withHue(Hue.Violet).accent }
 
-    var degrees by rememberSaveable { mutableStateOf(30) }          // 0..359
+    var degrees by rememberSaveable { mutableStateOf(30) }          // 0..359，读数用
+    val shown = remember { Animatable(degrees.toFloat()) }          // 画面上的角度，带一点弹性地跟过去
     var snap by rememberBoolPref("circle_snap", true)
-    var curve by rememberIntPref("circle_curve", 0)                 // 0 sin，1 cos，2 tan
+    var function by rememberIntPref("circle_curve", 0)
     var playing by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
 
-    fun set(value: Int, feedback: Boolean = true) {
+    fun set(value: Int) {
         val next = ((value % 360) + 360) % 360
         if (next != degrees) {
             degrees = next
-            if (feedback && next % 15 == 0) haptics.detent()
+            if (next % 15 == 0) haptics.detent()
         }
+    }
+
+    fun step(direction: Int) {
+        playing = false
+        haptics.tick()
+        // 吸附时每次走到下一个 15° 的整数倍
+        set(if (!snap) degrees + direction else if (direction > 0) degrees - degrees % 15 + 15 else (degrees + 14) / 15 * 15 - 15)
+    }
+
+    // 沿近的方向转过去
+    LaunchedEffect(degrees, playing) {
+        if (playing) return@LaunchedEffect
+        val delta = ((degrees - shown.value) % 360f + 540f) % 360f - 180f
+        shown.animateTo(shown.value + delta, spring(dampingRatio = 0.86f, stiffness = 900f))
     }
 
     // 播放一圈后自动停下；离开页面立即停
@@ -97,9 +119,10 @@ fun CircleTool(onBack: () -> Unit) {
         var last = withFrameNanos { it }
         while (turned < 360f) {
             val now = withFrameNanos { it }
-            turned += (now - last) / 1e9f * PLAY_DEGREES_PER_SECOND
+            turned = (turned + (now - last) / 1e9f * PLAY_DEGREES_PER_SECOND).coerceAtMost(360f)
             last = now
-            degrees = (from + turned.coerceAtMost(360f).toInt()) % 360
+            shown.snapTo((from + turned) % 360f)
+            degrees = (from + turned.toInt()) % 360
         }
         playing = false
     }
@@ -112,105 +135,123 @@ fun CircleTool(onBack: () -> Unit) {
 
     val d = degrees.toDouble()
     val special = UnitCircle.special(d)
-    val sin = UnitCircle.sinOf(d)
-    val cos = UnitCircle.cosOf(d)
-    val tan = UnitCircle.tanOf(d)
+    val marks by animateFloatAsState(if (dragging) 1f else 0f, tween(260), label = "marks")
 
-    ToolScaffold("单位圆", onBack, scroll = false) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
-            AppText("$degrees°", style = T.display.copy(fontFeatureSettings = "tnum"), maxLines = 1)
-            Spacer(Modifier.width(16.dp))
-            AppText(
-                special?.let { UnitCircle.exactRadian(it) } ?: "${Fmt.fixed(Math.toRadians(d), 4)} rad",
-                style = T.display.copy(fontFeatureSettings = "tnum"),
-                color = pal.textSecondary,
-                maxLines = 1,
-            )
-        }
+    ToolScaffold(
+        "单位圆", onBack, scroll = false,
+        actions = { Pill("吸附 15°", { snap = !snap; haptics.tick() }, selected = snap) },
+    ) {
+        Spacer(Modifier.height(12.dp))
+        AppText("$degrees°", Modifier.fillMaxWidth(), T.bigNumber, textAlign = TextAlign.Center, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
         AppText(
-            "${UnitCircle.region(d)} · (${UnitCircle.decimal(cos, 3)}, ${UnitCircle.decimal(sin, 3)})",
+            (special?.let { UnitCircle.exactRadian(it) } ?: "${Fmt.fixed(Math.toRadians(d), 4)} rad") + "　" + UnitCircle.region(d),
             Modifier.fillMaxWidth(),
-            T.numberSmall,
+            T.label,
             pal.textSecondary,
             textAlign = TextAlign.Center,
+            maxLines = 1,
         )
-        Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.aspectRatio(1f)) {
-                Canvas(
-                    Modifier
-                        .fillMaxSize()
-                        .semantics { contentDescription = "单位圆，拖动改变角度" }
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                onPoint(down.position, size.width.toFloat())
-                                down.consume()
-                                drag(down.id) {
-                                    onPoint(it.position, size.width.toFloat())
-                                    it.consume()
-                                }
-                            }
-                        },
-                ) {
-                    val c = center
-                    val r = size.minDimension / 2 - 26.dp.toPx()
-                    val p = Offset(c.x + (r * cos).toFloat(), c.y - (r * sin).toFloat())
-                    val foot = Offset(p.x, c.y)
-                    val line = 1.dp.toPx()
 
-                    drawLine(pal.hairline, Offset(0f, c.y), Offset(size.width, c.y), line)
-                    drawLine(pal.hairline, Offset(c.x, 0f), Offset(c.x, size.height), line)
-                    drawCircle(pal.textTertiary, r, c, style = Stroke(1.5.dp.toPx()))
+        Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Canvas(
+                Modifier
+                    .aspectRatio(1f)
+                    .fillMaxSize()
+                    .semantics { contentDescription = "单位圆，拖动改变角度" }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            dragging = true
+                            onPoint(down.position, size.width.toFloat())
+                            down.consume()
+                            drag(down.id) {
+                                onPoint(it.position, size.width.toFloat())
+                                it.consume()
+                            }
+                            dragging = false
+                        }
+                    },
+            ) {
+                val angle = UnitCircle.normalize(shown.value.toDouble())
+                val sin = UnitCircle.sinOf(angle).toFloat()
+                val cos = UnitCircle.cosOf(angle).toFloat()
+                val c = center
+                val r = size.minDimension / 2 - 20.dp.toPx()
+                val p = Offset(c.x + r * cos, c.y - r * sin)
+                val foot = Offset(p.x, c.y)
+                val hair = 1.dp.toPx()
+                val thin = 1.5.dp.toPx()
+                val bold = 4.dp.toPx()
+                val quiet = pal.textTertiary
+
+                drawLine(pal.hairline, Offset(c.x - r, c.y), Offset(c.x + r, c.y), hair)
+                drawLine(pal.hairline, Offset(c.x, c.y - r), Offset(c.x, c.y + r), hair)
+                drawCircle(pal.hairline, r, c, style = Stroke(thin))
+                // 特殊角的刻度只在拖动时浮现
+                if (marks > 0f) {
                     for (k in 0 until 24) {
                         val a = Math.toRadians(k * 15.0)
-                        val dot = Offset(c.x + (r * kotlin.math.cos(a)).toFloat(), c.y - (r * kotlin.math.sin(a)).toFloat())
-                        drawCircle(pal.textTertiary, (if (k % 3 == 0) 3 else 2).dp.toPx(), dot)
+                        val dir = Offset(kotlin.math.cos(a).toFloat(), -kotlin.math.sin(a).toFloat())
+                        val len = (if (k % 6 == 0) 10 else if (k % 2 == 0 || k % 3 == 0) 7 else 4).dp.toPx() * marks
+                        drawLine(quiet.copy(alpha = quiet.alpha * marks), c + dir * (r + 5.dp.toPx()), c + dir * (r + 5.dp.toPx() + len), hair)
                     }
-                    // 角度弧（逆时针）
-                    val ar = r * 0.24f
-                    drawArc(
-                        pal.textSecondary, 0f, -degrees.toFloat(), false,
-                        Offset(c.x - ar, c.y - ar), Size(ar * 2, ar * 2), style = Stroke(1.5.dp.toPx()),
-                    )
-                    // 正切：x = 1 处的切线与半径延长线的交点
-                    if (tan != null) {
-                        clipRect {
-                            val base = Offset(c.x + r, c.y)
-                            val hit = Offset(c.x + r, c.y - (r * tan.coerceIn(-50.0, 50.0)).toFloat())
-                            val dashed = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
-                            drawLine(pal.textSecondary, if (cos > 0) p else c, hit, line, pathEffect = dashed)
-                            drawLine(tanColor, base, hit, 3.dp.toPx(), cap = StrokeCap.Round)
-                        }
-                    }
-                    drawLine(pal.text, c, p, 2.dp.toPx(), cap = StrokeCap.Round)
-                    drawLine(cosColor, c, foot, 4.dp.toPx(), cap = StrokeCap.Round)
-                    drawLine(sinColor, foot, p, 4.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(sinColor.copy(alpha = 0.18f), 16.dp.toPx(), p)
-                    drawCircle(pal.text, 7.dp.toPx(), p)
                 }
-                AppText("90°", Modifier.align(Alignment.TopCenter).padding(start = 36.dp), T.caption, pal.textTertiary)
-                AppText("270°", Modifier.align(Alignment.BottomCenter).padding(start = 40.dp), T.caption, pal.textTertiary)
-                AppText("180°", Modifier.align(Alignment.CenterStart).padding(bottom = 24.dp), T.caption, pal.textTertiary)
-                AppText("0°", Modifier.align(Alignment.CenterEnd).padding(top = 24.dp), T.caption, pal.textTertiary)
+                // 扫过的扇面；圆周上那段弧长就是弧度
+                val box = Size(r * 2, r * 2)
+                val corner = Offset(c.x - r, c.y - r)
+                drawArc(pal.accent.copy(alpha = 0.07f), 0f, -angle.toFloat(), true, corner, box)
+                drawArc(pal.text, 0f, -angle.toFloat(), false, corner, box, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+
+                if (function == 2) {
+                    // 正切：x = 1 处的切线，与半径延长线相交
+                    val tan = UnitCircle.tanOf(angle)
+                    if (tan != null) clipRect {
+                        val base = Offset(c.x + r, c.y)
+                        val hit = Offset(base.x, c.y - (r * tan.coerceIn(-50.0, 50.0)).toFloat())
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+                        drawLine(quiet, if (cos > 0) p else c, hit, thin, pathEffect = dash)
+                        drawLine(pal.accent, base, hit, bold, cap = StrokeCap.Round)
+                    }
+                }
+                drawLine(if (function == 1) pal.accent else quiet, c, foot, if (function == 1) bold else thin, cap = StrokeCap.Round)
+                drawLine(if (function == 0) pal.accent else quiet, foot, p, if (function == 0) bold else thin, cap = StrokeCap.Round)
+                drawLine(pal.text, c, p, 2.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(pal.bg, 12.dp.toPx(), p)
+                drawCircle(pal.accent, 8.dp.toPx() + 2.dp.toPx() * marks, p)
             }
         }
-        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
+
+        Row(Modifier.fillMaxWidth()) {
+            for ((i, name) in listOf("sin", "cos", "tan").withIndex()) {
+                val exact = special?.let {
+                    when (i) {
+                        0 -> UnitCircle.exactSin(it)
+                        1 -> UnitCircle.exactCos(it)
+                        else -> UnitCircle.exactTan(it) ?: "无定义"
+                    }
+                }
+                val decimal = valueOf(i, d)?.let { UnitCircle.decimal(it) } ?: "—"
+                TrigValue(name, exact ?: decimal, if (exact != null) decimal else " ", i == function, Modifier.weight(1f)) {
+                    function = i
+                    haptics.tick()
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Canvas(Modifier.fillMaxWidth().height(56.dp)) {
             val mid = size.height / 2
-            val span = if (curve == 2) 4.0 else 1.0                // 纵轴半幅
-            val amp = mid - 4.dp.toPx()
+            val span = if (function == 2) 4.0 else 1.0             // 纵轴半幅
+            val inset = 6.dp.toPx()
+            val amp = mid - inset
             fun y(v: Double) = (mid - v / span * amp).toFloat()
-            fun x(deg: Double) = (deg / 360.0 * size.width).toFloat()
-            drawLine(pal.hairline, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
-            for (k in 0..4) drawLine(pal.hairline, Offset(x(k * 90.0), 0f), Offset(x(k * 90.0), size.height), 1.dp.toPx())
-            val color = listOf(sinColor, cosColor, tanColor)[curve.coerceIn(0, 2)]
+            fun x(deg: Double) = (inset + deg / 360.0 * (size.width - inset * 2)).toFloat()
+            drawLine(pal.hairline, Offset(x(0.0), mid), Offset(x(360.0), mid), 1.dp.toPx())
             val path = Path()
             var pen = false
-            for (i in 0..360 step 2) {
-                val v = when (curve) {
-                    0 -> UnitCircle.sinOf(i.toDouble())
-                    1 -> UnitCircle.cosOf(i.toDouble())
-                    else -> UnitCircle.tanOf(i.toDouble())
-                }
+            for (i in 0..360 step 3) {
+                val v = valueOf(function, i.toDouble())
                 if (v == null || v > span || v < -span) {
                     pen = false                                    // 正切的渐近线处断开
                     continue
@@ -218,50 +259,48 @@ fun CircleTool(onBack: () -> Unit) {
                 if (pen) path.lineTo(x(i.toDouble()), y(v)) else path.moveTo(x(i.toDouble()), y(v))
                 pen = true
             }
-            drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            val now = when (curve) {
-                0 -> sin
-                1 -> cos
-                else -> tan
-            }
-            drawLine(pal.textSecondary, Offset(x(d), 0f), Offset(x(d), size.height), 1.dp.toPx())
-            if (now != null && now <= span && now >= -span) drawCircle(color, 5.dp.toPx(), Offset(x(d), y(now)))
+            val line = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(path, pal.textTertiary.copy(alpha = 0.55f), style = line)
+            val angle = UnitCircle.normalize(shown.value.toDouble())
+            clipRect(right = x(angle)) { drawPath(path, pal.accent, style = line) }
+            val now = valueOf(function, angle)
+            if (now != null && now <= span && now >= -span) drawCircle(pal.accent, 5.dp.toPx(), Offset(x(angle), y(now)))
         }
-        Spacer(Modifier.height(8.dp))
-        Segmented(listOf("sin 曲线", "cos 曲线", "tan 曲线"), curve, { curve = it; haptics.tick() })
-        Spacer(Modifier.height(8.dp))
-        AppCard(padding = 12.dp) {
-            TrigRow("sin θ", sinColor, special?.let { UnitCircle.exactSin(it) }, UnitCircle.decimal(sin))
-            TrigRow("cos θ", cosColor, special?.let { UnitCircle.exactCos(it) }, UnitCircle.decimal(cos))
-            TrigRow(
-                "tan θ",
-                tanColor,
-                special?.let { UnitCircle.exactTan(it) ?: "无定义" },
-                tan?.let { UnitCircle.decimal(it) } ?: "—",
+
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val by = if (snap) "15 度" else "1 度"
+            IconBtn(Ic.Minus, { step(-1) }, Modifier.semantics { contentDescription = "减少 $by" }, background = pal.surfaceAlt, size = 48.dp, iconSize = 20.dp)
+            IconBtn(
+                if (playing) Ic.Pause else Ic.Play,
+                { playing = !playing; haptics.click() },
+                Modifier.semantics { contentDescription = if (playing) "停止" else "转一圈" },
+                tint = pal.onAccent,
+                background = pal.accent,
+                size = 60.dp,
+                iconSize = 26.dp,
             )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Pill("−15°", { playing = false; set(if (degrees % 15 == 0) degrees - 15 else degrees - degrees % 15) })
-            Pill("−1°", { playing = false; set(degrees - 1) })
-            Pill(if (playing) "停止" else "转一圈", { playing = !playing; haptics.click() }, icon = if (playing) Ic.Stop else Ic.Play)
-            Pill("+1°", { playing = false; set(degrees + 1) })
-            Pill("+15°", { playing = false; set(degrees - degrees % 15 + 15) })
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppText("拖动时吸附到特殊角", Modifier.weight(1f).padding(start = 4.dp), T.body)
-            Toggle(snap, { snap = it; haptics.tick() })
+            IconBtn(Ic.Plus, { step(1) }, Modifier.semantics { contentDescription = "增加 $by" }, background = pal.surfaceAlt, size = 48.dp, iconSize = 20.dp)
         }
     }
 }
 
 @Composable
-private fun TrigRow(name: String, color: Color, exact: String?, value: String) {
+private fun TrigValue(name: String, value: String, note: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val pal = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(color))
-        AppText(name, Modifier.width(58.dp).padding(start = 8.dp), T.label, pal.textSecondary, maxLines = 1)
-        AppText(exact ?: "", Modifier.weight(1f), T.title, maxLines = 1)
-        AppText(value, style = T.title.copy(fontFeatureSettings = "tnum"), color = if (exact != null) pal.textSecondary else pal.text, maxLines = 1)
+    val ink by animateColorAsState(if (selected) pal.accent else pal.text, tween(180), label = "trigInk")
+    val label by animateColorAsState(if (selected) pal.accent else pal.textSecondary, tween(180), label = "trigLabel")
+    Column(
+        modifier.semantics { this.selected = selected }.pressable(pressedScale = 0.94f, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppText(name, style = T.label, color = label, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        AppText(value, style = T.heading.copy(fontFeatureSettings = "tnum"), color = ink, maxLines = 1)
+        AppText(note, style = T.numberSmall, color = pal.textSecondary, maxLines = 1)
     }
 }

@@ -17,6 +17,9 @@ import com.capsopasme.toolbox.core.Ndef
 import com.capsopasme.toolbox.core.NdefData
 import com.capsopasme.toolbox.core.NfcContent
 import com.capsopasme.toolbox.core.TagNames
+import com.capsopasme.toolbox.core.Transit
+import com.capsopasme.toolbox.core.TransitCard
+import com.capsopasme.toolbox.core.Type2Chip
 import java.io.IOException
 import android.nfc.tech.Ndef as NdefTech
 
@@ -34,6 +37,9 @@ data class TagInfo(
     val writable: Boolean?,
     val techs: List<String>,
     val details: List<Pair<String, String>>,
+    /** 原始内容，用来写到另一张标签上。 */
+    val message: NdefMessage? = null,
+    val transit: TransitCard? = null,
 )
 
 fun NdefData.toRecord() = NdefRecord(tnf.toShort(), type, ByteArray(0), payload)
@@ -50,7 +56,7 @@ internal fun readBackMatches(written: NdefMessage, back: NdefMessage?): Boolean 
     return back.toByteArray().contentEquals(written.toByteArray()) || (blank(written) && blank(back))
 }
 
-/** 标签读写。所有方法都会阻塞，只能在读卡回调线程里调用。不做锁定、扇区读写和卡片模拟。 */
+/** 标签读写。所有方法都会阻塞，只能在读卡回调线程里调用。不读 MIFARE Classic 扇区、不试密钥、不做卡片模拟，也不向银行卡取任何数据。 */
 object TagIo {
     fun read(tag: Tag): TagInfo {
         val ndef = optional { NdefTech.get(tag) }
@@ -70,7 +76,11 @@ object TagIo {
         classic?.let { c -> optional { details += "存储" to "${c.size} 字节 · ${c.sectorCount} 扇区" } }
         val ultralight = optional { MifareUltralight.get(tag) }
 
-        val type = TagNames.ndefType(ndef?.type) ?: when {
+        // 下面两步要单独和标签通信，失败了只是少几行信息
+        val transit = if (ndef == null) optional { transit(tag) } else null
+        if (ultralight != null) optional { details.addAll(0, chip(tag)) }
+
+        val type = transit?.name ?: TagNames.ndefType(ndef?.type) ?: when {
             classic != null -> "MIFARE Classic"
             ultralight != null -> "MIFARE Ultralight / NTAG"
             tag.techList.any { it.endsWith(".IsoDep") } -> "智能卡（ISO 14443-4）"
@@ -89,7 +99,35 @@ object TagIo {
             writable = optional { ndef?.isWritable },
             techs = tag.techList.map { TagNames.tech(it) },
             details = details,
+            message = message?.takeIf { m -> m.records.any { it.tnf != NdefRecord.TNF_EMPTY } },
+            transit = transit,
         )
+    }
+
+    private fun transit(tag: Tag): TransitCard? = IsoDep.get(tag)?.use { dep ->
+        dep.connect()
+        dep.timeout = 800
+        Transit.read(dep::transceive)
+    }
+
+    private fun chip(tag: Tag): List<Pair<String, String>> = NfcA.get(tag)?.use { a ->
+        a.connect()
+        Type2Chip.describe(a::transceive)
+    } ?: emptyList()
+
+    /** 永久锁定为只读。成功返回 null。 */
+    fun lock(tag: Tag): String? = guarded {
+        val ndef = NdefTech.get(tag) ?: return@guarded "这张标签不是 NDEF 格式，无法锁定"
+        if (tag.techList.any { it.endsWith(".MifareClassic") }) return@guarded "不对 MIFARE Classic 做锁定，以免改坏卡片"
+        ndef.use {
+            it.connect()
+            when {
+                !it.isWritable -> "这张标签已经是只读的"
+                !it.canMakeReadOnly() -> "这张标签不支持锁定"
+                it.makeReadOnly() -> null
+                else -> "锁定失败，请重试"
+            }
+        }
     }
 
     /** 智能海报是记录套记录，拆开显示。 */
@@ -106,7 +144,7 @@ object TagIo {
     /** 写入并读回核对。成功返回 null，失败返回给用户看的原因。 */
     fun write(tag: Tag, message: NdefMessage): String? {
         val bytes = message.byteArrayLength
-        return try {
+        return guarded {
             val ndef = NdefTech.get(tag)
             if (ndef != null) {
                 ndef.use {
@@ -129,22 +167,26 @@ object TagIo {
                 // 格式化会改扇区密钥，门禁卡、饭卡可能因此作废，所以不做
                 "这是未格式化的 MIFARE Classic（常见于门禁卡、饭卡），为避免改坏卡片，不做写入"
             } else {
-                val blank = NdefFormatable.get(tag) ?: return "这张标签不支持 NDEF 写入"
+                val blank = NdefFormatable.get(tag) ?: return@guarded "这张标签不支持 NDEF 写入"
                 blank.use {
                     it.connect()
                     it.format(message)
                 }
                 null
             }
-        } catch (e: TagLostException) {
-            "标签移开得太早，请贴稳后重试"
-        } catch (e: IOException) {
-            "读写出错，请贴稳标签后重试"
-        } catch (e: FormatException) {
-            "标签拒绝了这段数据"
-        } catch (e: RuntimeException) {
-            "标签连接已失效，请拿开后重新靠近"
         }
+    }
+
+    private inline fun guarded(block: () -> String?): String? = try {
+        block()
+    } catch (e: TagLostException) {
+        "标签移开得太早，请贴稳后重试"
+    } catch (e: IOException) {
+        "读写出错，请贴稳标签后重试"
+    } catch (e: FormatException) {
+        "标签拒绝了这段数据"
+    } catch (e: RuntimeException) {
+        "标签连接已失效，请拿开后重新靠近"
     }
 
     private inline fun <R> optional(block: () -> R): R? = try {

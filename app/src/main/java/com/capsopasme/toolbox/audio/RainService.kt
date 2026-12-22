@@ -85,7 +85,7 @@ class RainService : Service() {
         audio = getSystemService(AudioManager::class.java)
         alarms = getSystemService(AlarmManager::class.java)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "雨声播放", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "雨声与噪声", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
                 setSound(null, null)
             },
@@ -305,7 +305,7 @@ class RainService : Service() {
         val playing = RainPlayer.status != RainPlayer.Status.Paused
         session?.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "雨声 · ${kind.label}")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, kind.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "工具箱")
                 .build(),
         )
@@ -343,7 +343,7 @@ class RainService : Service() {
         }
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_rain)
-            .setContentTitle("雨声 · ${kind.label}")
+            .setContentTitle(kind.title)
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

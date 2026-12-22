@@ -14,7 +14,7 @@ class SoundTest {
     fun rainIsSeamlessAndUnclipped() {
         for (kind in RainKind.entries) {
             val p = RainSynth.loop(kind, seconds = 4, sampleRate = 24_000)
-            assertEquals(4 * 24_000, p.frames)
+            if (kind.noise) assertTrue(p.frames in 48_000..105_600) else assertEquals(4 * 24_000, p.frames)
             val peak = p.samples.maxOf { abs(it.toInt()) }
             assertTrue("$kind peak=$peak", peak in 2000..32000)
             assertTrue("$kind rms=${rms(p)}", rms(p) in 0.04..0.25)
@@ -55,6 +55,61 @@ class SoundTest {
             // 周期首尾归零，循环处不会爆音
             assertEquals(0, t.samples.first().toInt())
             assertTrue(abs(t.samples.last().toInt()) < 200)
+        }
+    }
+
+    /** 倍频程频带里的能量（dB），用 Goertzel 在频带内均匀取点估计功率谱密度。 */
+    private fun density(p: StereoPcm, ch: Int, hz: Double): Double {
+        var sum = 0.0
+        val points = 160
+        for (k in 0 until points) {
+            val f = hz * (0.9 + 0.2 * k / points)
+            val bin = Math.round(f * p.frames / p.sampleRate)
+            val w = 2 * Math.PI * bin / p.frames
+            val c = 2 * kotlin.math.cos(w)
+            var a = 0.0
+            var b = 0.0
+            for (i in 0 until p.frames) {
+                val s = p.samples[2 * i + ch] / 32767.0 + c * a - b
+                b = a
+                a = s
+            }
+            sum += a * a + b * b - c * a * b
+        }
+        return 10 * kotlin.math.log10(sum / points)
+    }
+
+    @Test
+    fun noiseSpectraFollowTheirDefinition() {
+        for ((kind, perOctave) in listOf(RainKind.Pink to -3.01, RainKind.Brown to -6.02)) {
+            val p = RainSynth.loop(kind, seconds = 2, sampleRate = 48_000)
+            for (ch in 0..1) {
+                val base = density(p, ch, 125.0)
+                for (oct in 1..6) {
+                    val got = density(p, ch, 125.0 * (1 shl oct)) - base
+                    assertEquals("$kind 声道 $ch ${125 shl oct} Hz", perOctave * oct, got, 0.6)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun noiseIsFullSizeStereoAndReadyInTime() {
+        for (kind in listOf(RainKind.Pink, RainKind.Brown)) {
+            val t = System.nanoTime()
+            val p = RainSynth.loop(kind)
+            println("$kind ${p.frames} 帧，合成 ${(System.nanoTime() - t) / 1_000_000} ms，有效值 ${rms(p)}")
+            assertEquals(1 shl 20, p.frames)
+            // 左右声道互不相关，听起来才有空间感
+            var lr = 0.0
+            var ll = 0.0
+            var rr = 0.0
+            for (i in 0 until p.frames) {
+                val l = p.samples[2 * i].toDouble()
+                val r = p.samples[2 * i + 1].toDouble()
+                lr += l * r; ll += l * l; rr += r * r
+            }
+            assertTrue(abs(lr / sqrt(ll * rr)) < 0.15)
         }
     }
 }

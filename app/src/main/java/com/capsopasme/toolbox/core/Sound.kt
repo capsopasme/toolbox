@@ -13,11 +13,16 @@ class StereoPcm(val samples: ShortArray, val sampleRate: Int) {
     val frames: Int get() = samples.size / 2
 }
 
-enum class RainKind(val label: String, val hint: String) {
+enum class RainKind(val label: String, val hint: String, val noise: Boolean = false) {
     Drizzle("细雨", "稀疏轻柔"),
     Rain("中雨", "均匀的雨幕"),
     Storm("大雨", "密集厚重"),
     Eaves("屋檐", "雨幕远、水滴近"),
+    Pink("粉红噪声", "柔和均衡", noise = true),
+    Brown("棕噪声", "低沉厚实", noise = true);
+
+    /** 通知栏、锁屏上的名字。 */
+    val title: String get() = if (noise) label else "雨声 · $label"
 }
 
 /**
@@ -43,11 +48,13 @@ object RainSynth {
         RainKind.Rain -> Recipe(1.00f, 7000.0, 450.0, 0.35f, 320, 0.45f, 2.0, 0.30f, 0.12f, 0.14f)
         RainKind.Storm -> Recipe(1.35f, 8500.0, 220.0, 0.90f, 850, 0.50f, 3.0, 0.30f, 0.18f, 0.19f)
         RainKind.Eaves -> Recipe(0.45f, 3200.0, 350.0, 0.30f, 90, 0.35f, 7.0, 0.80f, 0.08f, 0.11f)
+        RainKind.Pink, RainKind.Brown -> error("噪声不走雨声配方")
     }
 
     /** 合成一段 [seconds] 秒的立体声循环。结果只由参数决定。 */
     fun loop(kind: RainKind, seconds: Int = 20, sampleRate: Int = 48_000, seed: Long = 1): StereoPcm {
         require(seconds in 1..60 && sampleRate in 8_000..96_000)
+        if (kind.noise) return NoiseSynth.loop(kind, seconds, sampleRate, seed)
         val n = seconds * sampleRate
         val rc = recipe(kind)
         val rnd = Random(seed * 31 + kind.ordinal)
@@ -186,7 +193,7 @@ object RainSynth {
     }
 
     /** 归一到目标响度，峰值处软限幅，绝不削顶。 */
-    private fun master(l: FloatArray, r: FloatArray, rmsTarget: Float, sr: Int): StereoPcm {
+    internal fun master(l: FloatArray, r: FloatArray, rmsTarget: Float, sr: Int): StereoPcm {
         var energy = 0.0
         for (i in l.indices) energy += (l[i] * l[i] + r[i] * r[i]).toDouble()
         val rms = kotlin.math.sqrt(energy / (2 * l.size)).toFloat()
@@ -207,6 +214,91 @@ object RainSynth {
             if (x < 0) -v else v
         }
         return (y * 32767f).toInt().toShort()
+    }
+}
+
+/**
+ * 粉红噪声与棕噪声：直接在频域按定义写出功率谱（粉红 1/f，每倍频程 −3 dB；棕 1/f²，每倍频程 −6 dB），
+ * 相位随机，再做一次逆 FFT。FFT 的结果天然是周期的，所以循环没有接缝，频谱也没有滤波器近似带来的起伏。
+ */
+object NoiseSynth {
+    /** 棕噪声的能量集中在最低频；这以下人耳听不见、喇叭也放不出，只会白占振幅，所以滚降掉。 */
+    private const val LOW_CUT_HZ = 22.0
+
+    fun loop(kind: RainKind, seconds: Int, sampleRate: Int, seed: Long): StereoPcm {
+        // 长度取 2 的幂，最多比要求的长一成
+        val n = Integer.highestOneBit((seconds.toLong() * sampleRate * 11 / 10).toInt())
+        val rnd = Random(seed * 31 + kind.ordinal)
+        val re = FloatArray(n)
+        val im = FloatArray(n)
+        val hz = sampleRate.toDouble() / n
+        // 左右声道各用一套独立相位，合进同一次复数变换：实部是左，虚部是右
+        for (k in 1 until n / 2) {
+            val f = k * hz
+            val amp = (if (kind == RainKind.Pink) 1.0 / kotlin.math.sqrt(f) else 1.0 / f) * highPass(f)
+            val a = 2 * PI * rnd.nextDouble()
+            val b = 2 * PI * rnd.nextDouble()
+            val lr = amp * cos(a)
+            val li = amp * sin(a)
+            val rr = amp * cos(b)
+            val ri = amp * sin(b)
+            re[k] = (lr - ri).toFloat()
+            im[k] = (li + rr).toFloat()
+            re[n - k] = (lr + ri).toFloat()
+            im[n - k] = (rr - li).toFloat()
+        }
+        inverseFft(re, im)
+        // 棕噪声的低频听着更“轻”，给高一点的有效值
+        return RainSynth.master(re, im, if (kind == RainKind.Pink) 0.12f else 0.15f, sampleRate)
+    }
+
+    private fun highPass(f: Double): Double {
+        val r = (f / LOW_CUT_HZ).pow(4)
+        return r / (1 + r)
+    }
+
+    /** 原地基 2 逆变换，不做 1/n 缩放（后面会统一归一响度）。 */
+    private fun inverseFft(re: FloatArray, im: FloatArray) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        // 旋转因子查表：逐级递推会在百万点长度上累积误差
+        val cosT = FloatArray(n / 2) { cos(2 * PI * it / n).toFloat() }
+        val sinT = FloatArray(n / 2) { sin(2 * PI * it / n).toFloat() }
+        var len = 2
+        while (len <= n) {
+            val half = len / 2
+            val stride = n / len
+            var i = 0
+            while (i < n) {
+                var t = 0
+                for (k in i until i + half) {
+                    val wr = cosT[t]
+                    val wi = sinT[t]
+                    val m = k + half
+                    val xr = re[m] * wr - im[m] * wi
+                    val xi = re[m] * wi + im[m] * wr
+                    re[m] = re[k] - xr
+                    im[m] = im[k] - xi
+                    re[k] += xr
+                    im[k] += xi
+                    t += stride
+                }
+                i += len
+            }
+            len = len shl 1
+        }
     }
 }
 
