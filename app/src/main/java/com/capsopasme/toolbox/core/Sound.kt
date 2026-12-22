@@ -13,16 +13,25 @@ class StereoPcm(val samples: ShortArray, val sampleRate: Int) {
     val frames: Int get() = samples.size / 2
 }
 
-enum class RainKind(val label: String, val hint: String, val noise: Boolean = false) {
+enum class SoundFamily { Rain, Sea, Noise }
+
+/** 顺序会存进设置，只能往后加；界面上的排列见 [shelf]。 */
+enum class RainKind(val label: String, val hint: String, val family: SoundFamily = SoundFamily.Rain) {
     Drizzle("细雨", "稀疏轻柔"),
     Rain("中雨", "均匀的雨幕"),
     Storm("大雨", "密集厚重"),
     Eaves("屋檐", "雨幕远、水滴近"),
-    Pink("粉红噪声", "柔和均衡", noise = true),
-    Brown("棕噪声", "低沉厚实", noise = true);
+    Pink("粉红噪声", "像远处的瀑布", SoundFamily.Noise),
+    Brown("棕噪声", "像机舱里的低鸣", SoundFamily.Noise),
+    Surf("海浪", "涌起、拍岸、退去", SoundFamily.Sea),
+    OpenSea("远海", "绵长低缓的涌动", SoundFamily.Sea);
 
     /** 通知栏、锁屏上的名字。 */
-    val title: String get() = if (noise) label else "雨声 · $label"
+    val title: String get() = if (family == SoundFamily.Rain) "雨声 · $label" else label
+
+    companion object {
+        val shelf: List<RainKind> = SoundFamily.entries.flatMap { f -> entries.filter { it.family == f } }
+    }
 }
 
 /**
@@ -48,13 +57,17 @@ object RainSynth {
         RainKind.Rain -> Recipe(1.00f, 7000.0, 450.0, 0.35f, 320, 0.45f, 2.0, 0.30f, 0.12f, 0.14f)
         RainKind.Storm -> Recipe(1.35f, 8500.0, 220.0, 0.90f, 850, 0.50f, 3.0, 0.30f, 0.18f, 0.19f)
         RainKind.Eaves -> Recipe(0.45f, 3200.0, 350.0, 0.30f, 90, 0.35f, 7.0, 0.80f, 0.08f, 0.11f)
-        RainKind.Pink, RainKind.Brown -> error("噪声不走雨声配方")
+        else -> error("$kind 不走雨声配方")
     }
 
     /** 合成一段 [seconds] 秒的立体声循环。结果只由参数决定。 */
     fun loop(kind: RainKind, seconds: Int = 20, sampleRate: Int = 48_000, seed: Long = 1): StereoPcm {
         require(seconds in 1..60 && sampleRate in 8_000..96_000)
-        if (kind.noise) return NoiseSynth.loop(kind, seconds, sampleRate, seed)
+        when (kind.family) {
+            SoundFamily.Noise -> return NoiseSynth.loop(kind, seconds, sampleRate, seed)
+            SoundFamily.Sea -> return SeaSynth.loop(kind, seconds, sampleRate, seed)
+            SoundFamily.Rain -> Unit
+        }
         val n = seconds * sampleRate
         val rc = recipe(kind)
         val rnd = Random(seed * 31 + kind.ordinal)
@@ -133,7 +146,7 @@ object RainSynth {
     }
 
     /** 用复数旋转递推正弦，避免逐样本算三角函数；超出末尾的部分绕回开头。 */
-    private fun tone(
+    internal fun tone(
         l: FloatArray,
         r: FloatArray,
         start: Int,
@@ -227,15 +240,29 @@ object NoiseSynth {
 
     fun loop(kind: RainKind, seconds: Int, sampleRate: Int, seed: Long): StereoPcm {
         // 长度取 2 的幂，最多比要求的长一成
-        val n = Integer.highestOneBit((seconds.toLong() * sampleRate * 11 / 10).toInt())
+        val n = length(seconds, sampleRate)
         val rnd = Random(seed * 31 + kind.ordinal)
         val re = FloatArray(n)
         val im = FloatArray(n)
+        fill(re, im, sampleRate, rnd) { f -> (if (kind == RainKind.Pink) 1.0 / kotlin.math.sqrt(f) else 1.0 / f) * highPass(f) }
+        // 棕噪声的低频听着更“轻”，给高一点的有效值
+        return RainSynth.master(re, im, if (kind == RainKind.Pink) 0.12f else 0.15f, sampleRate)
+    }
+
+    fun length(seconds: Int, sampleRate: Int): Int = Integer.highestOneBit((seconds.toLong() * sampleRate * 11 / 10).toInt())
+
+    /** 按给定的振幅谱填满左右两个声道：各自独立、首尾相接的噪声。 */
+    fun fill(re: FloatArray, im: FloatArray, sampleRate: Int, rnd: Random, amplitude: (hz: Double) -> Double) {
+        val n = re.size
         val hz = sampleRate.toDouble() / n
+        re[0] = 0f
+        im[0] = 0f
+        re[n / 2] = 0f
+        im[n / 2] = 0f
         // 左右声道各用一套独立相位，合进同一次复数变换：实部是左，虚部是右
         for (k in 1 until n / 2) {
             val f = k * hz
-            val amp = (if (kind == RainKind.Pink) 1.0 / kotlin.math.sqrt(f) else 1.0 / f) * highPass(f)
+            val amp = amplitude(f)
             val a = 2 * PI * rnd.nextDouble()
             val b = 2 * PI * rnd.nextDouble()
             val lr = amp * cos(a)
@@ -248,8 +275,6 @@ object NoiseSynth {
             im[n - k] = (rr - li).toFloat()
         }
         inverseFft(re, im)
-        // 棕噪声的低频听着更“轻”，给高一点的有效值
-        return RainSynth.master(re, im, if (kind == RainKind.Pink) 0.12f else 0.15f, sampleRate)
     }
 
     private fun highPass(f: Double): Double {
@@ -298,6 +323,156 @@ object NoiseSynth {
                 i += len
             }
             len = len shl 1
+        }
+    }
+}
+
+/**
+ * 海浪。和噪声的区别全在“变化”：先是低沉的涌动慢慢逼近，拍碎的一瞬从低到高依次铺开，
+ * 然后水沫沿着沙滩嘶嘶退去。做法是把噪声拆成四个频带，各自跟着浪的不同阶段起落；
+ * 每个浪的大小、间隔、破碎方向都不一样，左右声道有先后，听得出浪从一侧卷向另一侧。
+ */
+object SeaSynth {
+    private class Band(val lo: Double, val hi: Double)
+
+    private val BANDS = arrayOf(Band(45.0, 200.0), Band(200.0, 1100.0), Band(1100.0, 4200.0), Band(4200.0, 9500.0))
+
+    /** [at] 拍碎的时刻（秒）；[lag] 右声道比左声道晚多少秒；[size] 浪的大小。 */
+    private class Wave(val at: Double, val lag: Double, val size: Double)
+
+    private const val STEP = 64         // 包络每 64 个样本算一次，中间线性过渡
+
+    fun loop(kind: RainKind, seconds: Int, sampleRate: Int, seed: Long): StereoPcm {
+        // 用一半的采样率换两倍的时长：海浪在 12 kHz 以上几乎没有内容，而循环越长越不容易听出重复
+        val sr = sampleRate / 2
+        val n = NoiseSynth.length(seconds, sampleRate)
+        val total = n.toDouble() / sr
+        val rnd = Random(seed * 31 + kind.ordinal)
+        val surf = kind == RainKind.Surf
+        val spacing = if (surf) 8.7 else 7.3
+        val count = maxOf(1, Math.round(total / spacing).toInt())
+        val waves = List(count) { i ->
+            val jitter = (rnd.nextDouble() - 0.5) * 0.42
+            val side = if (rnd.nextBoolean()) 1 else -1
+            Wave((i + 0.5 + jitter) * total / count, side * (0.15 + 0.35 * rnd.nextDouble()), 0.62 + 0.38 * rnd.nextDouble())
+        }
+
+        val left = FloatArray(n)
+        val right = FloatArray(n)
+        val re = FloatArray(n)
+        val im = FloatArray(n)
+        for ((b, band) in BANDS.withIndex()) {
+            if (!surf && b == 3) continue
+            NoiseSynth.fill(re, im, sr, rnd) { f ->
+                1.0 / kotlin.math.sqrt(f) / kotlin.math.sqrt((1 + (band.lo / f).pow(6)) * (1 + (f / band.hi).pow(6)))
+            }
+            normalize(re)
+            normalize(im)
+            // 拍碎时水花的颗粒感：十几赫兹的随机抖动
+            val grain = grain(n, sr, rnd, 14.0)
+            val rough = if (surf) floatArrayOf(0.10f, 0.28f, 0.34f, 0.30f)[b] else 0.06f
+            mix(re, left, sr, rough, grain) { t -> level(surf, b, waves, t, 0.0, total) }
+            mix(im, right, sr, rough, grain) { t -> level(surf, b, waves, t, 1.0, total) }
+        }
+        if (surf) foam(left, right, sr, waves, total, rnd)
+        return RainSynth.master(left, right, if (surf) 0.085f else 0.11f, sr)
+    }
+
+    private fun normalize(x: FloatArray) {
+        var e = 0.0
+        for (v in x) e += (v * v).toDouble()
+        val g = (1 / kotlin.math.sqrt(e / x.size).coerceAtLeast(1e-12)).toFloat()
+        for (i in x.indices) x[i] *= g
+    }
+
+    private inline fun mix(from: FloatArray, to: FloatArray, sr: Int, rough: Float, grain: FloatArray, level: (Double) -> Double) {
+        var g0 = level(0.0).toFloat()
+        var i = 0
+        var k = 0
+        while (i < from.size) {
+            val end = minOf(from.size, i + STEP)
+            val next = if (end == from.size) level(0.0) else level(end.toDouble() / sr)
+            val a = g0 * (1 + rough * grain[k])
+            val b = next.toFloat() * (1 + rough * grain[(k + 1) % grain.size])
+            val slope = (b - a) / (end - i)
+            for (j in i until end) to[j] += from[j] * (a + slope * (j - i))
+            g0 = next.toFloat()
+            i = end
+            k++
+        }
+    }
+
+    /** 周期性的平滑随机曲线，取值大致在 −1..1。 */
+    private fun grain(n: Int, sr: Int, rnd: Random, hz: Double): FloatArray {
+        val points = maxOf(4, (n.toDouble() / sr * hz).toInt())
+        val p = FloatArray(points) { rnd.nextFloat() * 2 - 1 }
+        val size = (n + STEP - 1) / STEP
+        return FloatArray(size) {
+            val x = it.toDouble() / size * points
+            val i = x.toInt()
+            val f = (0.5 - 0.5 * cos(PI * (x - i))).toFloat()
+            p[i % points] * (1 - f) + p[(i + 1) % points] * f
+        }
+    }
+
+    /** 第 [band] 个频带在 [t] 秒的响度。浪跨过循环末尾时绕回开头。 */
+    private fun level(surf: Boolean, band: Int, waves: List<Wave>, t: Double, right: Double, total: Double): Double {
+        var v = if (surf) SURF_FLOOR[band] else SEA_FLOOR[band]
+        for (w in waves) {
+            var d = t - w.at - w.lag * right
+            d -= total * Math.floor((d + total * 0.4) / total)          // 落到 [−0.4, 0.6) 个周期里
+            v += w.size * if (surf) crash(band, d) else SEA_SWELL[band] * hump(d, 3.4, 4.2)
+        }
+        return v
+    }
+
+    private val SURF_FLOOR = doubleArrayOf(0.12, 0.13, 0.075, 0.028)
+    private val SEA_FLOOR = doubleArrayOf(0.26, 0.28, 0.095, 0.0)
+    private val SEA_SWELL = doubleArrayOf(0.38, 0.46, 0.19, 0.0)
+
+    /** 从 −[rise] 秒平滑升到 0 时刻的 1，再在约 [fall] 秒里平滑落下。 */
+    private fun hump(d: Double, rise: Double, fall: Double): Double = when {
+        d <= -rise || d >= fall * 2 -> 0.0
+        d < 0 -> (0.5 + 0.5 * cos(PI * d / rise)).pow(1.6)
+        else -> (0.5 + 0.5 * cos(PI * d / (fall * 2))).pow(2.2)
+    }
+
+    /** 一个浪在四个频带里的起落：低频先到，越高的频率来得越晚；水沫（最高频）拖得最长。 */
+    private fun crash(band: Int, d: Double): Double = when (band) {
+        0 -> 0.46 * hump(d - 0.1, 4.2, 1.5)
+        1 -> 0.30 * hump(d, 2.6, 1.6) + 0.80 * burst(d, 0.28, 1.25)
+        2 -> 0.80 * burst(d - 0.12, 0.34, 1.15) + 0.32 * burst(d - 0.9, 0.9, 2.3)
+        else -> 0.36 * burst(d - 0.22, 0.38, 0.95) + 0.23 * burst(d - 1.2, 1.1, 2.7)
+    }
+
+    /** 在 [attack] 秒里冲到 1，之后按 [decay] 指数衰减。 */
+    private fun burst(d: Double, attack: Double, decay: Double): Double = when {
+        d <= -attack -> 0.0
+        d < 0 -> {
+            val x = 1 + d / attack
+            x * x * (3 - 2 * x)
+        }
+        else -> exp(-d / decay)
+    }
+
+    /** 退潮时细碎的气泡声：越靠近水沫最盛的时候越密。 */
+    private fun foam(l: FloatArray, r: FloatArray, sr: Int, waves: List<Wave>, total: Double, rnd: Random) {
+        repeat((total * 420).toInt()) {
+            val start = rnd.nextInt(l.size)
+            var density = 0.0
+            for (w in waves) {
+                var d = start.toDouble() / sr - w.at
+                d -= total * Math.floor((d + total * 0.4) / total)
+                density += w.size * burst(d - 1.7, 1.3, 1.9)
+            }
+            if (rnd.nextDouble() < density) {
+                val freq = 1500.0 * 3.6.pow(rnd.nextDouble())
+                val tau = (0.0008 + 0.0022 * rnd.nextDouble()) * sr
+                val loud = rnd.nextFloat()
+                val amp = 0.05f + 0.55f * loud * loud * loud
+                val pan = rnd.nextFloat()
+                RainSynth.tone(l, r, start, (tau * 5).toInt(), freq, freq * 1.15, tau, amp * (1 - pan), amp * pan, sr)
+            }
         }
     }
 }

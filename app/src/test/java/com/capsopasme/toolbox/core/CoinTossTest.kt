@@ -54,4 +54,28 @@ class CoinTossTest {
             assertTrue("$top", top in 1.3f..1.75f)
         }
     }
+
+    @Test
+    fun beatsFollowTheMotion() {
+        for ((from, to, spins) in cases) {
+            val beats = CoinToss(from, to, spins, 1.35f).beats()
+            fun of(k: CoinBeat.Kind) = beats.filter { it.kind == k }
+            for ((a, b) in beats.zipWithNext()) assertTrue("${a.kind}→${b.kind} 间隔 ${b.time - a.time}", b.time - a.time > 0.015f)
+            assertTrue(beats.all { it.strength in 0.01f..1f && it.time in 0f..CoinToss.TOTAL })
+            assertEquals(CoinToss.FLIGHT, of(CoinBeat.Kind.Land).single().time, 0f)
+            assertEquals(CoinBeat.Kind.Rest, beats.last().kind)
+
+            val air = of(CoinBeat.Kind.Air)
+            assertTrue("空中 ${air.size} 下", air.size in spins * 2 - 3..spins * 2 + 1)
+            val top = air.minBy { it.strength }
+            assertEquals("最高处最轻", CoinToss.FLIGHT / 2, top.time, 0.12f)
+
+            // 收尾：一下比一下急，一下比一下轻
+            val rattle = of(CoinBeat.Kind.Rattle)
+            assertTrue("碎响 ${rattle.size} 下", rattle.size in 5..12)
+            for ((a, b) in rattle.zipWithNext()) assertTrue(b.strength < a.strength)
+            val gaps = rattle.zipWithNext { a, b -> b.time - a.time }
+            assertTrue("$gaps", gaps.last() < gaps.first() && gaps.all { it >= CoinToss.MIN_GAP })
+        }
+    }
 }

@@ -28,7 +28,7 @@ enum class Tool(
     QrGen("二维码生成", "文本 · Wi‑Fi", Ic.Qr, ToolGroup.Qr),
     Scan("扫码", "识别并跳转浏览器", Ic.Scan, ToolGroup.Qr),
     Nfc("NFC 工具", "标签 · 公交卡余额", Ic.Nfc, ToolGroup.Qr),
-    Rain("雨声与噪声", "雨声 · 粉红 · 棕噪", Ic.Rain, ToolGroup.Sound),
+    Rain("雨声与海浪", "助眠 · 白噪声", Ic.Rain, ToolGroup.Sound),
     Speaker("扬声器清理", "排水 · 除尘", Ic.Speaker, ToolGroup.Sound),
     Tuner("调音器", "吉他 · 尤克里里", Ic.Fork, ToolGroup.Sound),
     Meter("分贝仪", "环境噪声", Ic.Bars, ToolGroup.Sound),

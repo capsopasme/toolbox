@@ -85,7 +85,7 @@ class RainService : Service() {
         audio = getSystemService(AudioManager::class.java)
         alarms = getSystemService(AlarmManager::class.java)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "雨声与噪声", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "雨声与海浪", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
                 setSound(null, null)
             },

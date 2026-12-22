@@ -6,8 +6,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.capsopasme.toolbox.core.CoinBeat
 import com.capsopasme.toolbox.core.CoinPose
 import com.capsopasme.toolbox.core.CoinToss
 import androidx.compose.animation.core.Animatable
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.capsopasme.toolbox.data.rememberIntPref
 import com.capsopasme.toolbox.core.Rng
 import com.capsopasme.toolbox.ui.AppText
+import com.capsopasme.toolbox.ui.CoinHaptics
 import com.capsopasme.toolbox.ui.Ic
 import com.capsopasme.toolbox.ui.IconBtn
 import com.capsopasme.toolbox.ui.FlatButton
@@ -83,6 +86,9 @@ fun DiceTool(onBack: () -> Unit) {
 
 // ───────────────────────── 硬币 ─────────────────────────
 
+/** 触感比画面提前的秒数，抵消马达的起振时间。 */
+private const val BEAT_LEAD = 0.012f
+
 @Composable
 private fun CoinPane() {
     val pal = LocalPalette.current
@@ -95,6 +101,8 @@ private fun CoinPane() {
     var flipping by remember { mutableStateOf(false) }
     var last by rememberSaveable { mutableIntStateOf(-1) }           // -1 还没抛过，0 反，1 正
 
+    val ctx = LocalContext.current
+    val touchFeel = remember(haptics) { CoinHaptics(ctx, haptics) }
     var toss by remember { mutableStateOf<CoinToss?>(null) }
     var clock by remember { mutableFloatStateOf(0f) }               // 这一抛过去了多少秒；只在绘制时读，不触发重组
     // 着色器要 Android 13；更老的系统或个别驱动不支持时退回平面硬币
@@ -108,20 +116,17 @@ private fun CoinPane() {
         clock = 0f
         toss = t
         scope.launch {
-            haptics.tick()
-            var landed = false
-            var bounced = false
+            val beats = t.beats()
+            var due = 0
             val start = withFrameNanos { it }
-            while (clock < CoinToss.TOTAL) {
+            while (true) {
+                // 马达起振要十几毫秒，提前一点点发，手感才和画面对得上；一帧里只发最新的一下
+                val upTo = clock + BEAT_LEAD
+                var beat: CoinBeat? = null
+                while (due < beats.size && beats[due].time <= upTo) beat = beats[due++]
+                if (beat != null) touchFeel.play(beat)
+                if (clock >= CoinToss.TOTAL) break
                 clock = withFrameNanos { (it - start) / 1e9f }
-                if (!landed && clock >= CoinToss.FLIGHT) {
-                    landed = true
-                    haptics.thud()
-                }
-                if (!bounced && clock >= CoinToss.FLIGHT + CoinToss.SETTLE * CoinToss.HOP) {
-                    bounced = true
-                    haptics.tick()
-                }
             }
             faceUp = next
             last = if (next) 1 else 0

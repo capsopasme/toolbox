@@ -14,7 +14,7 @@ class SoundTest {
     fun rainIsSeamlessAndUnclipped() {
         for (kind in RainKind.entries) {
             val p = RainSynth.loop(kind, seconds = 4, sampleRate = 24_000)
-            if (kind.noise) assertTrue(p.frames in 48_000..105_600) else assertEquals(4 * 24_000, p.frames)
+            if (kind.family != SoundFamily.Rain) assertTrue(p.frames in 48_000..105_600) else assertEquals(4 * 24_000, p.frames)
             val peak = p.samples.maxOf { abs(it.toInt()) }
             assertTrue("$kind peak=$peak", peak in 2000..32000)
             assertTrue("$kind rms=${rms(p)}", rms(p) in 0.04..0.25)
@@ -111,5 +111,64 @@ class SoundTest {
             }
             assertTrue(abs(lr / sqrt(ll * rr)) < 0.15)
         }
+    }
+
+    /** 每半秒一段的响度（dB）与谱重心的粗略指标（相邻样本差分能量占比，越大越“亮”）。 */
+    private fun contour(p: StereoPcm): Pair<List<Double>, List<Double>> {
+        val w = p.sampleRate / 2
+        val db = ArrayList<Double>()
+        val bright = ArrayList<Double>()
+        for (s in 0 until p.frames / w) {
+            var e = 0.0
+            var d = 0.0
+            for (i in s * w until (s + 1) * w - 1) {
+                val a = p.samples[2 * i].toDouble()
+                val b = p.samples[2 * i + 2].toDouble()
+                e += a * a
+                d += (b - a) * (b - a)
+            }
+            db += 10 * kotlin.math.log10(e / w / (32767.0 * 32767.0))
+            bright += d / e
+        }
+        return db to bright
+    }
+
+    @Test
+    fun surfRisesBreaksAndRecedes() {
+        val t0 = System.nanoTime()
+        val p = RainSynth.loop(RainKind.Surf)
+        println("海浪 ${p.frames} 帧 @${p.sampleRate}，合成 ${(System.nanoTime() - t0) / 1_000_000} ms")
+        assertEquals(1 shl 20, p.frames)
+        assertTrue("循环要够长", p.frames / p.sampleRate >= 40)
+        val (db, bright) = contour(p)
+        assertTrue("起伏 ${db.max() - db.min()} dB", db.max() - db.min() in 9.0..24.0)
+        // 浪拍碎时比涌来时亮得多
+        assertTrue(bright.max() > bright.min() * 4)
+        // 峰值不能大量顶到软限幅
+        val hot = p.samples.count { abs(it.toInt()) > 0.8 * 32767 }
+        assertTrue("$hot", hot < p.samples.size / 1000)
+        System.getenv("WAV_DIR")?.let { dir -> for (k in listOf(RainKind.Surf, RainKind.OpenSea)) wav(RainSynth.loop(k), java.io.File(dir, "$k.wav")) }
+    }
+
+    @Test
+    fun openSeaIsGentlerThanSurf() {
+        val (db, _) = contour(RainSynth.loop(RainKind.OpenSea))
+        assertTrue("${db.max() - db.min()} dB", db.max() - db.min() in 2.5..9.0)
+    }
+
+    @Test
+    fun shelfShowsEveryKindOnce() {
+        assertEquals(RainKind.entries.toSet(), RainKind.shelf.toSet())
+        assertEquals(RainKind.entries.size, RainKind.shelf.size)
+        // 设置里存的是序号，已有的顺序不能动
+        assertEquals(listOf("Drizzle", "Rain", "Storm", "Eaves", "Pink", "Brown"), RainKind.entries.take(6).map { it.name })
+    }
+
+    private fun wav(p: StereoPcm, f: java.io.File) {
+        val data = java.nio.ByteBuffer.allocate(44 + p.samples.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        data.put("RIFF".toByteArray()).putInt(36 + p.samples.size * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2)
+            .putInt(p.sampleRate).putInt(p.sampleRate * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(p.samples.size * 2)
+        for (s in p.samples) data.putShort(s)
+        f.writeBytes(data.array())
     }
 }

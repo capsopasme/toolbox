@@ -17,6 +17,11 @@ class CoinPose {
     val n = floatArrayOf(0f, 0f, 1f)
 }
 
+/** 一下触感：什么时候（秒）、哪一种、多强（0..1）。 */
+class CoinBeat(val time: Float, val kind: Kind, val strength: Float) {
+    enum class Kind { Flick, Air, Land, Bounce, Rattle, Rest }
+}
+
 /**
  * 一次抛掷的全过程，只由时间决定（结果在抛出前就由 SecureRandom 定好）：
  * 腾空是自由落体加匀速翻转；落地时还斜着一点，弹一下，再像真硬币那样边晃边越转越快，直到放平。
@@ -44,8 +49,7 @@ class CoinToss(private val fromHeads: Boolean, val heads: Boolean, spins: Int, p
         } else {
             val s = (seconds - FLIGHT) / SETTLE
             val tilt = LAND_TILT * (1 - s).pow(1.6f)
-            val swing = (2 * PI * (1.1 * s + 1.5 * s * s)).toFloat()
-            orient(out, swing, -tilt, 0f, heads)
+            orient(out, swing(s).toFloat(), -tilt, 0f, heads)
             val hop = s / HOP
             out.z = touch(out) + if (hop < 1f) 0.13f * 4 * hop * (1 - hop) else 0f
             out.x = 0f
@@ -53,7 +57,52 @@ class CoinToss(private val fromHeads: Boolean, val heads: Boolean, spins: Int, p
         }
     }
 
+    /**
+     * 这一抛该有的触感，按时间排好。不是另编的节奏，全部从上面的运动里取：
+     * 弹出 → 空中每翻半圈一丝轻颤（离手近时明显，最高处几乎没有）→ 落桌 → 弹起再落 → 币沿越来越急、越来越轻的碎响 → 放平。
+     */
+    fun beats(): List<CoinBeat> {
+        val out = ArrayList<CoinBeat>()
+        out += CoinBeat(0f, CoinBeat.Kind.Flick, 0.8f)
+
+        var half = 1
+        var s = 0f
+        while (s < 1f) {
+            s += 0.002f
+            if (turn * spin(s) < half * PI) continue
+            half++
+            val low = abs(2 * s - 1)                                // 0 = 最高点，1 = 桌面
+            val t = s * FLIGHT
+            if (t > 0.05f && t < FLIGHT - 0.05f) out += CoinBeat(t, CoinBeat.Kind.Air, 0.10f + 0.22f * low * low)
+        }
+
+        out += CoinBeat(FLIGHT, CoinBeat.Kind.Land, 1f)
+        val hop = FLIGHT + SETTLE * HOP
+        out += CoinBeat(hop, CoinBeat.Kind.Bounce, 0.55f)
+
+        // 晃动时着地点沿币沿滚动，每走过一段碰一下桌面
+        var step = Math.floor(swing(HOP) / RATTLE_STEP).toInt() + 1
+        var last = hop
+        s = HOP
+        while (s < 0.97f) {
+            s += 0.002f
+            if (swing(s) < step * RATTLE_STEP) continue
+            step++
+            val t = FLIGHT + SETTLE * s
+            if (t - last < MIN_GAP) continue                        // 再密马达就糊成一片了
+            last = t
+            out += CoinBeat(t, CoinBeat.Kind.Rattle, 0.08f + 0.42f * (1 - s) / (1 - HOP))
+        }
+        out += CoinBeat(TOTAL, CoinBeat.Kind.Rest, 0.12f)
+        return out
+    }
+
+    private fun swing(s: Float): Double = 2 * PI * (1.1 * s + 1.5 * s * s)
+
     companion object {
+        private const val RATTLE_STEP = PI / 2
+        const val MIN_GAP = 0.034f
+
         /** 半厚，与 res/raw/coin.agsl 里的 H 一致。 */
         const val HALF = 0.085f
         const val FLIGHT = 1.02f

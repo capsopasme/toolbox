@@ -130,8 +130,8 @@ fun RainTool(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold("雨声与噪声", onBack) {
-        for (row in RainKind.entries.chunked(2)) {
+    ToolScaffold("雨声与海浪", onBack) {
+        for (row in RainKind.shelf.chunked(2)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (k in row) {
                     KindCard(k, k == kind, Modifier.weight(1f)) {
@@ -226,7 +226,7 @@ fun RainTool(onBack: () -> Unit) {
 
         Spacer(Modifier.height(16.dp))
         AppText(
-            "声音由手机现场合成、无缝循环，不带音频文件，也不往存储里写东西。棕噪声以低频为主，手机喇叭放不出多少，戴耳机或接音箱效果才完整。熄屏后继续播放；若被系统中途停掉，把本应用的省电策略设为“无限制”。",
+            "声音由手机现场合成、无缝循环，不带音频文件。\n粉红噪声是均匀的沙沙声，棕噪声更低沉，两者都没有起伏，用来盖住环境杂音。棕噪声以低频为主，戴耳机效果才完整。\n熄屏后继续播放；若中途被停，请把省电策略设为“无限制”。",
             style = T.caption,
             color = pal.textTertiary,
         )

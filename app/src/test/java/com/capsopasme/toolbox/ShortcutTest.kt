@@ -55,7 +55,7 @@ class ShortcutTest {
             waitFor("吸附 15°")
             assertEquals(RainPlayer.Status.Stopped, RainPlayer.status)
             scenario.onActivity { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(it, "onNewIntent", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Intent::class.java, tag("toolbox://open/Rain?play=1"))) }
-            waitFor("棕噪声")
+            waitFor("远海")
             rule.waitForIdle()
             assertNotEquals("应当开始播放", RainPlayer.Status.Stopped, RainPlayer.status)
             // 返回首页照常可用
